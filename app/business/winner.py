@@ -1,0 +1,71 @@
+"""
+Deterministic winner selection (guide Stage 18 / Section 50 /
+Section 42 "Extraction vs Selection").
+
+This is the guide's single most important architectural decision:
+AI only extracts ("what did the dealer say?"); Python selects
+("which valid quote is cheapest?") because that is a numeric,
+deterministic decision --- faster, cheaper, testable, and not subject to
+LLM hallucination. This intentionally differs from the client's original
+methodology, which had AI itself pick the winner (guide Section 57) ---
+confirm this refinement with the client (guide Section 58, Q10) before
+relying on it for a real financial decision.
+
+Tie-breaking (guide Stage 54 / Test Case 13) is NOT decided here --- it
+raises rather than silently picking one, until the client confirms the
+rule.
+"""
+from __future__ import annotations
+
+from app.schemas.dealer_quote import Dealer, DealerQuote
+
+
+class TieError(Exception):
+    """Raised when two or more valid quotes tie on normalized price and
+    no tie-breaking rule has been confirmed with the client yet."""
+
+
+class NoValidQuotesError(Exception):
+    pass
+
+
+def filter_valid_quotes(
+    quotes: list[DealerQuote],
+    *,
+    supported_currencies: set[str],
+    allowed_dealers: list[Dealer],
+) -> list[DealerQuote]:
+    from app.business.validation import (
+        is_allowed_dealer,
+        is_structurally_valid,
+        is_supported_currency,
+    )
+
+    valid = []
+    for quote in quotes:
+        if not is_structurally_valid(quote):
+            continue
+        if not is_supported_currency(quote, supported_currencies):
+            continue
+        if not is_allowed_dealer(quote, allowed_dealers):
+            continue
+        valid.append(quote)
+    return valid
+
+
+def select_winner(quotes_with_normalized_price: list[tuple[DealerQuote, float]]) -> DealerQuote:
+    """`quotes_with_normalized_price` pairs each valid quote with its
+    price already converted to the comparison currency (Stage 17)."""
+    if not quotes_with_normalized_price:
+        raise NoValidQuotesError("No valid quotes to select a winner from (guide Test Case 12).")
+
+    lowest_price = min(price for _, price in quotes_with_normalized_price)
+    tied = [quote for quote, price in quotes_with_normalized_price if price == lowest_price]
+
+    if len(tied) > 1:
+        raise TieError(
+            f"{len(tied)} dealers tied at the lowest price. Tie-breaking rule "
+            "not yet confirmed with the client (guide Stage 54 / Section 58, Q12)."
+        )
+
+    return tied[0]
