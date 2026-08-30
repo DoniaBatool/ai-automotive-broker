@@ -11,9 +11,10 @@ methodology, which had AI itself pick the winner (guide Section 57) ---
 confirm this refinement with the client (guide Section 58, Q10) before
 relying on it for a real financial decision.
 
-Tie-breaking (guide Stage 54 / Test Case 13) is NOT decided here --- it
-raises rather than silently picking one, until the client confirms the
-rule.
+Tie-breaking (guide Stage 54 / Test Case 13): the safe default is to
+raise rather than silently pick one, until the client confirms a rule.
+`tie_break_rule="earliest_reply"` is available once the client HAS
+confirmed that rule --- see app/utils/config.py.
 """
 from __future__ import annotations
 
@@ -22,7 +23,7 @@ from app.schemas.dealer_quote import Dealer, DealerQuote
 
 class TieError(Exception):
     """Raised when two or more valid quotes tie on normalized price and
-    no tie-breaking rule has been confirmed with the client yet."""
+    the configured tie-break rule did not resolve it."""
 
 
 class NoValidQuotesError(Exception):
@@ -53,7 +54,11 @@ def filter_valid_quotes(
     return valid
 
 
-def select_winner(quotes_with_normalized_price: list[tuple[DealerQuote, float]]) -> DealerQuote:
+def select_winner(
+    quotes_with_normalized_price: list[tuple[DealerQuote, float]],
+    *,
+    tie_break_rule: str = "manual_review",
+) -> DealerQuote:
     """`quotes_with_normalized_price` pairs each valid quote with its
     price already converted to the comparison currency (Stage 17)."""
     if not quotes_with_normalized_price:
@@ -62,10 +67,19 @@ def select_winner(quotes_with_normalized_price: list[tuple[DealerQuote, float]])
     lowest_price = min(price for _, price in quotes_with_normalized_price)
     tied = [quote for quote, price in quotes_with_normalized_price if price == lowest_price]
 
-    if len(tied) > 1:
-        raise TieError(
-            f"{len(tied)} dealers tied at the lowest price. Tie-breaking rule "
-            "not yet confirmed with the client (guide Stage 54 / Section 58, Q12)."
-        )
+    if len(tied) == 1:
+        return tied[0]
 
-    return tied[0]
+    if tie_break_rule == "earliest_reply":
+        timestamped = [q for q in tied if q.received_at is not None]
+        if len(timestamped) == len(tied):
+            return min(timestamped, key=lambda q: q.received_at)
+        # Missing timestamps for some tied quotes --- fall through to
+        # manual review rather than silently picking among partial data.
+
+    raise TieError(
+        f"{len(tied)} dealers tied at the lowest price. tie_break_rule="
+        f"'{tie_break_rule}' did not resolve it (guide Stage 54 / "
+        "Section 58, Q12 --- confirm a rule with the client, e.g. set "
+        "TIE_BREAK_RULE=earliest_reply once agreed)."
+    )

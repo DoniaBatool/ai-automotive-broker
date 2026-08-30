@@ -11,6 +11,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.api.webhooks import router as webhooks_router
+from app.db import init_db
 from app.jobs.quote_window import start_scheduler
 from app.utils.logging import configure_logging, get_logger
 
@@ -20,6 +21,7 @@ logger = get_logger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     configure_logging()
+    await init_db()
     scheduler = start_scheduler()
     logger.info("Automotive broker backend started; 24-hour window checker running.")
     yield

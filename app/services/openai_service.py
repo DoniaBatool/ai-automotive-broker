@@ -18,8 +18,10 @@ Structured Outputs (`text.format` instead of `response_format`).
 """
 from __future__ import annotations
 
+from typing import Any
+
 from openai import AsyncOpenAI
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from app.schemas.customer_request import CustomerRequest
 from app.schemas.dealer_quote import Dealer, DealerQuote
@@ -54,7 +56,8 @@ delivery information.
 
 If the price, currency, or vehicle match is missing, ambiguous, or
 contradictory, set needs_review to true and give a short review_reason
-instead of guessing a value.
+instead of guessing a value. Leave received_at as null --- it is filled
+in by the application, not by you.
 """
 
 
@@ -63,6 +66,26 @@ class QuoteExtractionError(Exception):
     DealerQuote at all (schema violation despite Structured Outputs).
     Callers must not let this silently drop the dealer's reply --- see
     quote_service.handle_dealer_reply for the required fallback."""
+
+
+def _strict_json_schema(model: type[BaseModel]) -> dict[str, Any]:
+    """OpenAI's strict Structured Outputs mode has two hard requirements
+    that a plain `model.model_json_schema()` does NOT satisfy by
+    default: (1) every property must be listed in "required" (an
+    "optional" field is instead represented as a type union with null,
+    but the key itself is still mandatory in the output), and (2)
+    "additionalProperties": false must be set on every object. Confirmed
+    against OpenAI's Structured Outputs guide (2026) --- a schema that
+    skips either of these is rejected when `strict: true`.
+
+    This assumes a flat schema (no nested object/array-of-object
+    fields) --- DealerQuote and CustomerRequest both qualify. A nested
+    model would need this applied recursively into "$defs" too.
+    """
+    schema = model.model_json_schema()
+    schema["required"] = list(schema.get("properties", {}).keys())
+    schema["additionalProperties"] = False
+    return schema
 
 
 class OpenAIService:
@@ -114,7 +137,7 @@ class OpenAIService:
                 "format": {
                     "type": "json_schema",
                     "name": "dealer_quote",
-                    "schema": DealerQuote.model_json_schema(),
+                    "schema": _strict_json_schema(DealerQuote),
                     "strict": True,
                 }
             },

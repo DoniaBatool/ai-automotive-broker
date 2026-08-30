@@ -5,14 +5,17 @@ currency -> select winner -> HubSpot lookup -> Mailgun notification.
 """
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
+from app import repository
 from app.business.winner import NoValidQuotesError, TieError, filter_valid_quotes, select_winner
 from app.schemas.dealer_quote import Dealer, DealerQuote
-from app.services.currency_service import normalize_price
+from app.services.currency_service import CurrencyConversionError, normalize_price
 from app.services.email_service import process_dealer_reply
 from app.services.hubspot_service import HubSpotService
 from app.services.mailgun_service import MailgunService
 from app.services.openai_service import OpenAIService, QuoteExtractionError
-from app.store import QuoteRequestRecord, store
+from app.store import QuoteRequestRecord
 from app.utils.config import get_settings
 from app.utils.logging import get_logger, log_event
 
@@ -30,13 +33,14 @@ async def handle_dealer_reply(raw_email: bytes, request_id: str) -> None:
     envelope sender) so a human can follow up, instead of losing the
     dealer's message.
     """
-    record = store.get_request(request_id)
+    record = await repository.get_request(request_id)
     if record is None:
         log_event(logger, stage="DEALER_REPLY", status="UNKNOWN_REQUEST", request_id=request_id)
         return
 
     processed = process_dealer_reply(raw_email)
     openai_service = OpenAIService()
+    received_at = datetime.now(timezone.utc)
 
     try:
         quote = await openai_service.extract_quote(processed.clean_text)
@@ -56,7 +60,10 @@ async def handle_dealer_reply(raw_email: bytes, request_id: str) -> None:
             request_id=request_id, detail=str(exc),
         )
 
-    added = store.add_quote(request_id, quote, processed.message_id)
+    # System-populated, never the model's (see schemas/dealer_quote.py).
+    quote.received_at = received_at
+
+    added = await repository.add_quote(request_id, quote, processed.message_id)
     log_event(
         logger,
         stage="DEALER_REPLY",
@@ -83,22 +90,35 @@ async def evaluate_request(record: QuoteRequestRecord) -> None:
 
     quotes_with_normalized_price: list[tuple[DealerQuote, float]] = []
     for quote in valid_quotes:
-        normalized = await normalize_price(quote.price, quote.currency)  # type: ignore[arg-type]
+        try:
+            normalized = await normalize_price(quote.price, quote.currency)  # type: ignore[arg-type]
+        except CurrencyConversionError as exc:
+            # Guide Section 33: don't silently lose a quote --- exclude
+            # it from comparison and flag it, rather than crashing the
+            # whole evaluation or guessing a rate.
+            log_event(
+                logger, stage="CURRENCY_NORMALIZATION", status="FAILED",
+                request_id=record.request_id, detail=str(exc),
+            )
+            continue
         quotes_with_normalized_price.append((quote, normalized))
 
     try:
-        winner = select_winner(quotes_with_normalized_price)
+        winner = select_winner(quotes_with_normalized_price, tie_break_rule=settings.tie_break_rule)
     except NoValidQuotesError:
         record.status = "NO_VALID_QUOTES"
+        await repository.update_status(record.request_id, record.status)
         log_event(logger, stage="WINNER_SELECTION", status="NO_VALID_QUOTES", request_id=record.request_id)
         return
     except TieError as exc:
         record.status = "TIE_NEEDS_MANUAL_REVIEW"
+        await repository.update_status(record.request_id, record.status)
         log_event(logger, stage="WINNER_SELECTION", status="TIE", request_id=record.request_id, detail=str(exc))
         return
 
     record.winner = winner
     record.status = "WINNER_SELECTED"
+    await repository.update_status(record.request_id, record.status, winner_dealer_email=winner.dealer_email)
     log_event(logger, stage="WINNER_SELECTION", status="SUCCESS", request_id=record.request_id)
 
     # Stage 20: confirm the winning dealer's CRM record before notifying.
@@ -114,4 +134,5 @@ async def evaluate_request(record: QuoteRequestRecord) -> None:
         request_id=record.request_id,
     )
     record.status = "NOTIFIED"
+    await repository.update_status(record.request_id, record.status)
     log_event(logger, stage="WINNER_NOTIFICATION", status="SUCCESS", request_id=record.request_id)

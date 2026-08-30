@@ -9,8 +9,15 @@ currency, or vehicle match, it should say so explicitly instead of the
 application guessing from a missing/invalid field. Quotes flagged this
 way are excluded from automatic comparison (Stage 18 / Section 50) and
 routed to manual review (Stage 51) instead of being silently dropped.
+
+`received_at` is populated by the system after extraction (see
+quote_service.handle_dealer_reply), never by the model --- it exists so
+business/winner.py can offer an "earliest reply" tie-break option
+(guide Stage 54) without a second lookup.
 """
 from __future__ import annotations
+
+from datetime import datetime
 
 from pydantic import BaseModel, EmailStr, Field
 
@@ -26,6 +33,7 @@ class DealerQuote(BaseModel):
     additional_fees: float | None = None
     needs_review: bool = False
     review_reason: str | None = None
+    received_at: datetime | None = None
 
 
 class Dealer(BaseModel):

@@ -12,12 +12,12 @@ import uuid
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 
+from app import repository
 from app.schemas.customer_request import CustomerRequest
 from app.services.hubspot_service import HubSpotService
 from app.services.mailgun_service import MailgunService
 from app.services.openai_service import OpenAIService
 from app.services.quote_service import handle_dealer_reply
-from app.store import store
 from app.utils.config import get_settings
 from app.utils.logging import get_logger, log_event
 from app.utils.webhook_security import (
@@ -55,7 +55,7 @@ async def _run_outreach(customer_request: CustomerRequest, request_id: str) -> N
     # LLM call per dealer).
     template = await openai_service.generate_dealer_email(customer_request, dealers[0])
 
-    store.create_request(
+    await repository.create_request(
         request_id=request_id,
         customer_name=customer_request.customer_name,
         customer_email=customer_request.customer_email,

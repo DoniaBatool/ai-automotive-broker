@@ -1,3 +1,5 @@
+from datetime import datetime, timedelta, timezone
+
 import pytest
 from pydantic import ValidationError
 
@@ -36,13 +38,38 @@ def test_lowest_valid_quote_wins():
     assert winner.dealer_name == "XYZ Cars"
 
 
-def test_tie_raises_instead_of_guessing():
+def test_tie_raises_by_default_instead_of_guessing():
+    """Default tie_break_rule is 'manual_review' --- the guide is explicit
+    that this rule must not be invented without the client's sign-off."""
     quotes_with_price = [
         (_quote(price=21500, dealer_email="sales@abc.com"), 21500.0),
         (_quote(price=21500, dealer_email="quotes@xyz.com", dealer_name="XYZ Cars"), 21500.0),
     ]
     with pytest.raises(TieError):
         select_winner(quotes_with_price)
+
+
+def test_earliest_reply_tie_break_resolves_when_enabled():
+    now = datetime.now(timezone.utc)
+    earlier = _quote(
+        price=21500, dealer_email="sales@abc.com", received_at=now - timedelta(minutes=30)
+    )
+    later = _quote(
+        price=21500, dealer_email="quotes@xyz.com", dealer_name="XYZ Cars", received_at=now,
+    )
+    winner = select_winner(
+        [(earlier, 21500.0), (later, 21500.0)], tie_break_rule="earliest_reply"
+    )
+    assert winner.dealer_email == "sales@abc.com"
+
+
+def test_earliest_reply_falls_back_to_manual_review_if_timestamp_missing():
+    quotes_with_price = [
+        (_quote(price=21500, dealer_email="sales@abc.com", received_at=None), 21500.0),
+        (_quote(price=21500, dealer_email="quotes@xyz.com", dealer_name="XYZ Cars"), 21500.0),
+    ]
+    with pytest.raises(TieError):
+        select_winner(quotes_with_price, tie_break_rule="earliest_reply")
 
 
 def test_no_valid_quotes_raises():

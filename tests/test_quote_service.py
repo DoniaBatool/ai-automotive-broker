@@ -1,8 +1,8 @@
 from unittest.mock import AsyncMock, patch
 
+from app import repository
 from app.services.openai_service import QuoteExtractionError
 from app.services.quote_service import handle_dealer_reply
-from app.store import InMemoryStore
 from app.utils.config import get_settings
 import app.services.quote_service as quote_service_module
 
@@ -27,24 +27,21 @@ async def test_extraction_failure_is_routed_to_manual_review_not_lost(monkeypatc
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     get_settings.cache_clear()
 
-    test_store = InMemoryStore()
-    record = test_store.create_request(
+    await repository.create_request(
         request_id="REQ-TEST", customer_name="John Doe", customer_email="john@example.com",
         vehicle="Toyota Corolla GLI 2023", window_hours=24,
     )
 
-    try:
-        with patch.object(quote_service_module, "store", test_store), \
-             patch.object(
-                 quote_service_module.OpenAIService, "extract_quote",
-                 new=AsyncMock(side_effect=QuoteExtractionError("price: field required")),
-             ):
-            await handle_dealer_reply(RAW_EMAIL, "REQ-TEST")
-    finally:
-        get_settings.cache_clear()  # don't leak the dummy key into other tests
+    with patch.object(
+        quote_service_module.OpenAIService, "extract_quote",
+        new=AsyncMock(side_effect=QuoteExtractionError("price: field required")),
+    ):
+        await handle_dealer_reply(RAW_EMAIL, "REQ-TEST")
 
+    record = await repository.get_request("REQ-TEST")
     assert len(record.quotes) == 1
     quote = record.quotes[0]
     assert quote.needs_review is True
     assert quote.dealer_email == "sales@abc.com"
     assert "price: field required" in quote.review_reason
+    assert quote.received_at is not None
