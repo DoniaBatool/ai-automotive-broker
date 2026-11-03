@@ -4,15 +4,18 @@ Centralized configuration, loaded from environment variables / .env.
 Per the implementation guide (Section 25 / Section 37): never hard-code
 secrets, never commit .env.
 
-Values are read inside __init__ (instance-level), not as class
-attributes computed once at import time --- that pattern would freeze
-whatever os.environ looked like the moment this module was first
-imported, making the settings both fragile in production (env vars set
-after import are ignored) and unable to be overridden in tests.
+Values are read inside __init__ (instance-level), so tests can override
+them with monkeypatch.setenv + get_settings.cache_clear().
+
+Optional integrations (OpenAI, SendGrid, currency API) may be missing:
+the app still starts; the pipeline records a clear error on the
+timeline when it needs a missing one (see /health for what is
+configured).
 """
 from __future__ import annotations
 
 import os
+import secrets
 from functools import lru_cache
 
 from dotenv import load_dotenv
@@ -20,42 +23,47 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
+def _bool(name: str, default: bool) -> bool:
+    raw = os.getenv(name)
+    if raw is None or raw.strip() == "":
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
 class Settings:
     def __init__(self) -> None:
         # OpenAI
         self.openai_api_key: str = os.getenv("OPENAI_API_KEY", "")
+        self.openai_model: str = os.getenv("OPENAI_MODEL", "gpt-4.1")
 
-        # HubSpot
-        self.hubspot_access_token: str = os.getenv("HUBSPOT_ACCESS_TOKEN", "")
-        self.hubspot_app_client_secret: str = os.getenv("HUBSPOT_APP_CLIENT_SECRET", "")
-        self.hubspot_dealer_object_type: str = os.getenv("HUBSPOT_DEALER_OBJECT_TYPE", "")
+        # SendGrid --- chosen over Mailgun (2026): comparable free tier
+        # and it's what the original client methodology document names.
+        self.sendgrid_api_key: str = os.getenv("SENDGRID_API_KEY", "")
+        self.sendgrid_from_email: str = os.getenv("SENDGRID_FROM_EMAIL", "")
+        # Domain your SendGrid Inbound Parse route's MX records point at
+        # --- used to build the reply+<request_id>@<domain> address.
+        self.sendgrid_inbound_domain: str = os.getenv("SENDGRID_INBOUND_DOMAIN", "")
+        # Public key from SendGrid's signed-webhook settings (ECDSA).
+        self.sendgrid_webhook_public_key: str = os.getenv("SENDGRID_WEBHOOK_PUBLIC_KEY", "")
 
-        # Mailgun
-        self.mailgun_api_key: str = os.getenv("MAILGUN_API_KEY", "")
-        self.mailgun_domain: str = os.getenv("MAILGUN_DOMAIN", "")
-        self.mailgun_from_email: str = os.getenv("MAILGUN_FROM_EMAIL", "")
-        self.mailgun_signing_key: str = os.getenv("MAILGUN_SIGNING_KEY", "")
-
-        # Database (guide Section 31/49) --- SQLite by default, needs no
-        # separate server; point this at a Postgres DSN for production
-        # (e.g. postgresql+asyncpg://user:pass@host/db).
+        # Database --- SQLite by default; Postgres (Neon) at deployment,
+        # e.g. postgresql+asyncpg://user:pass@host/db
         self.database_url: str = os.getenv(
             "DATABASE_URL", "sqlite+aiosqlite:///./automotive_broker.db"
         )
+        # Run `alembic upgrade head` automatically when the app starts.
+        self.run_migrations_on_startup: bool = _bool("RUN_MIGRATIONS_ON_STARTUP", True)
+        # Run the 24-hour window checker inside this process.
+        self.run_scheduler: bool = _bool("RUN_SCHEDULER", True)
 
-        # Currency (guide Stage 17) --- Frankfurter by default; override
-        # to point at a different provider with the same
-        # /latest?base=X&symbols=Y response shape.
+        # Currency (guide Stage 17) --- Frankfurter by default.
         self.exchange_rate_api_base_url: str = os.getenv("EXCHANGE_RATE_API_BASE_URL", "")
 
-        # Tie-breaking (guide Stage 54 / Section 58 Q12): "manual_review"
-        # is the safe default --- the guide is explicit that this rule
-        # must NOT be invented without the client's confirmation. Set to
-        # "earliest_reply" only once the client has actually agreed to
-        # that rule.
+        # Tie-breaking (guide Stage 54 / §58 Q12): do NOT change from
+        # manual_review until the rule has actually been confirmed.
         self.tie_break_rule: str = os.getenv("TIE_BREAK_RULE", "manual_review")
 
-        # App
+        # Pipeline
         self.quote_window_hours: int = int(os.getenv("QUOTE_WINDOW_HOURS", "24"))
         self.supported_currencies: set[str] = set(
             c.strip().upper()
@@ -63,6 +71,46 @@ class Settings:
             if c.strip()
         )
         self.log_level: str = os.getenv("LOG_LEVEL", "INFO")
+
+        # Admin auth (CRM_SPEC §7) --- FastAPI owns the session.
+        self.admin_email: str = os.getenv("ADMIN_EMAIL", "")
+        self.admin_initial_password: str = os.getenv("ADMIN_INITIAL_PASSWORD", "")
+        self.admin_session_hours: int = int(os.getenv("ADMIN_SESSION_HOURS", "12"))
+        self.cookie_secure: bool = _bool("COOKIE_SECURE", True)
+        self.session_cookie_name: str = os.getenv("SESSION_COOKIE_NAME", "ab_admin_session")
+
+        # web/ origin: CORS allow-list + Origin check on admin writes.
+        self.web_origin: str = os.getenv("WEB_ORIGIN", "http://localhost:3000").rstrip("/")
+
+        # Signs the intake form's anti-spam timestamp token. If unset, a
+        # random key is generated per process (tokens then stop working
+        # after a restart --- set it in .env for real use).
+        self.app_secret_key: str = os.getenv("APP_SECRET_KEY", "") or _process_secret()
+
+        # In-house rate limits (CRM_SPEC §8.3): "N/period" rules joined
+        # by ";" --- period is second, minute, hour or day.
+        self.intake_rate_limit: str = os.getenv("INTAKE_RATE_LIMIT", "5/minute;30/day")
+        self.login_rate_limit: str = os.getenv("LOGIN_RATE_LIMIT", "5/minute;50/day")
+        # Minimum seconds between rendering the intake form and submitting it.
+        self.intake_min_fill_seconds: int = int(os.getenv("INTAKE_MIN_FILL_SECONDS", "2"))
+
+    @property
+    def openai_configured(self) -> bool:
+        return bool(self.openai_api_key)
+
+    @property
+    def sendgrid_configured(self) -> bool:
+        return bool(self.sendgrid_api_key and self.sendgrid_from_email and self.sendgrid_inbound_domain)
+
+
+_PROCESS_SECRET: str | None = None
+
+
+def _process_secret() -> str:
+    global _PROCESS_SECRET
+    if _PROCESS_SECRET is None:
+        _PROCESS_SECRET = secrets.token_urlsafe(32)
+    return _PROCESS_SECRET
 
 
 @lru_cache

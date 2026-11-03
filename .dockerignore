@@ -1,0 +1,11 @@
+# Backend image only: keep the web/ app, local data and secrets out.
+web/
+.git/
+.env
+*.db
+.venv/
+venv/
+__pycache__/
+.pytest_cache/
+_to_delete/
+business/

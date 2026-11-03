@@ -1,0 +1,74 @@
+"use client"
+
+import { useRouter, useSearchParams } from "next/navigation"
+import { useState } from "react"
+import { Car, Loader2 } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { api, ApiError } from "@/lib/api"
+
+/** Only allow same-site relative paths as the post-login destination. */
+export function safeNext(next: string | null): string {
+  if (!next || !next.startsWith("/") || next.startsWith("//") || next.startsWith("/\\")) return "/pipeline"
+  if (next.startsWith("/login")) return "/pipeline"
+  return next
+}
+
+export function LoginForm() {
+  const router = useRouter()
+  const params = useSearchParams()
+  const [email, setEmail] = useState("")
+  const [password, setPassword] = useState("")
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  async function onSubmit(e: React.FormEvent) {
+    e.preventDefault()
+    setError(null)
+    setBusy(true)
+    try {
+      await api("/auth/login", { method: "POST", body: { email, password }, redirectOn401: false })
+      router.replace(safeNext(params.get("next")))
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not reach the server")
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Card className="w-full max-w-sm">
+      <CardHeader className="items-center text-center">
+        <span className="mb-2 flex size-10 items-center justify-center rounded-md bg-primary text-primary-foreground">
+          <Car className="size-5" aria-hidden />
+        </span>
+        <CardTitle className="text-xl">Admin login</CardTitle>
+        <CardDescription>Automotive Broker CRM</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form onSubmit={onSubmit} className="space-y-4" noValidate>
+          <div className="space-y-2">
+            <Label htmlFor="email">Email</Label>
+            <Input id="email" type="email" autoComplete="username" required value={email}
+              onChange={(e) => setEmail(e.target.value)} />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="password">Password</Label>
+            <Input id="password" type="password" autoComplete="current-password" required value={password}
+              onChange={(e) => setPassword(e.target.value)} />
+          </div>
+          {error ? (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          ) : null}
+          <Button type="submit" className="w-full" disabled={busy || !email || !password}>
+            {busy ? <Loader2 className="animate-spin" aria-hidden /> : null}
+            {busy ? "Signing in…" : "Sign in"}
+          </Button>
+        </form>
+      </CardContent>
+    </Card>
+  )
+}

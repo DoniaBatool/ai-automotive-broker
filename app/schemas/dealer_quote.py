@@ -3,17 +3,16 @@ Structured dealer quote --- the contract between OpenAI's extraction
 output and Python's deterministic business logic (guide Stage 12 /
 Section 26).
 
-`needs_review` / `review_reason` are a Recommended Implementation
-Decision (2026 update): when the model cannot confidently find a price,
-currency, or vehicle match, it should say so explicitly instead of the
-application guessing from a missing/invalid field. Quotes flagged this
-way are excluded from automatic comparison (Stage 18 / Section 50) and
-routed to manual review (Stage 51) instead of being silently dropped.
+`needs_review` / `review_reason` (2026 update): when the model cannot
+confidently find a price, currency, or vehicle match, it says so
+explicitly. Such quotes are excluded from automatic comparison and go to
+the manual review queue instead of being silently dropped.
 
-`received_at` is populated by the system after extraction (see
-quote_service.handle_dealer_reply), never by the model --- it exists so
-business/winner.py can offer an "earliest reply" tie-break option
-(guide Stage 54) without a second lookup.
+`received_at` is populated by the system after extraction, never by the
+model.
+
+NOTE: DealerQuote is sent to OpenAI as a strict JSON schema --- keep it
+flat and always pass it through openai_service._strict_json_schema().
 """
 from __future__ import annotations
 
@@ -37,10 +36,9 @@ class DealerQuote(BaseModel):
 
 
 class Dealer(BaseModel):
-    """A dealer record as retrieved from the HubSpot custom object (Stage 3)."""
+    """A dealer record from the CRM `dealers` table (guide Stage 3)."""
 
     id: str
-    hubspot_id: str
     name: str
     email: EmailStr
     status: str

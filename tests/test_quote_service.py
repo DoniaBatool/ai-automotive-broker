@@ -1,47 +1,40 @@
 from unittest.mock import AsyncMock, patch
 
-from app import repository
+from sqlalchemy import select
+
+from app.db import get_session
+from app.models import ActivityEvent, DealerQuote, DealerReply
 from app.services.openai_service import QuoteExtractionError
 from app.services.quote_service import handle_dealer_reply
-from app.utils.config import get_settings
-import app.services.quote_service as quote_service_module
+from tests.helpers import add_dealer, open_window_request, raw_email
+
+RAW_EMAIL = raw_email("ABC Motors <sales@abc.com>", "msg-1@abc.com",
+                      "Best price is very competitive. Contact me to discuss.", subject="Quote")
 
 
-RAW_EMAIL = (
-    b"From: ABC Motors <sales@abc.com>\r\n"
-    b"Subject: Quote\r\n"
-    b"Message-Id: <msg-1@abc.com>\r\n"
-    b"Content-Type: text/plain; charset=utf-8\r\n"
-    b"\r\n"
-    b"Best price is very competitive. Contact me to discuss."
-)
-
-
-async def test_extraction_failure_is_routed_to_manual_review_not_lost(monkeypatch):
+async def test_extraction_failure_is_routed_to_manual_review_not_lost(configured_env):
     """Guide Section 33: an AI extraction failure must never silently
-    drop the dealer's reply --- it must still land in the request's
-    quote list, flagged needs_review, so a human can follow up."""
-    # OpenAIService's constructor requires a key to build the client,
-    # even though the real API is never called below (extract_quote is
-    # mocked) --- mirrors the real requirement to set OPENAI_API_KEY.
-    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
-    get_settings.cache_clear()
+    drop the dealer's reply --- it must still be stored, flagged
+    needs_review / pending review, and visible on the timeline."""
+    await add_dealer("ABC Motors", "sales@abc.com")
+    request_id = await open_window_request()
 
-    await repository.create_request(
-        request_id="REQ-TEST", customer_name="John Doe", customer_email="john@example.com",
-        vehicle="Toyota Corolla GLI 2023", window_hours=24,
-    )
+    with patch("app.services.quote_service.OpenAIService.extract_quote",
+               new=AsyncMock(side_effect=QuoteExtractionError("price: field required"))):
+        await handle_dealer_reply(RAW_EMAIL, request_id)
 
-    with patch.object(
-        quote_service_module.OpenAIService, "extract_quote",
-        new=AsyncMock(side_effect=QuoteExtractionError("price: field required")),
-    ):
-        await handle_dealer_reply(RAW_EMAIL, "REQ-TEST")
+    async with get_session() as s:
+        quotes = (await s.execute(select(DealerQuote).where(DealerQuote.request_id == request_id))).scalars().all()
+        reply = (await s.execute(select(DealerReply).where(DealerReply.request_id == request_id))).scalars().one()
+        events = {e.event_type for e in (await s.execute(
+            select(ActivityEvent).where(ActivityEvent.request_id == request_id))).scalars()}
 
-    record = await repository.get_request("REQ-TEST")
-    assert len(record.quotes) == 1
-    quote = record.quotes[0]
+    assert len(quotes) == 1
+    quote = quotes[0]
     assert quote.needs_review is True
+    assert quote.review_state == "pending"
     assert quote.dealer_email == "sales@abc.com"
     assert "price: field required" in quote.review_reason
     assert quote.received_at is not None
+    assert reply.clean_text  # the dealer's text is kept for the reviewer
+    assert {"REPLY_RECEIVED", "QUOTE_EXTRACTION_FAILED", "QUOTE_NEEDS_REVIEW"} <= events

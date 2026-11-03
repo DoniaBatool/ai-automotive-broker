@@ -1,150 +1,215 @@
 # AI-Driven Automotive Broker
 
-Automated dealer-quote broker: a customer's vehicle request goes out to
-matched dealers as one AI-drafted email; dealer replies are collected
-for a fixed 24-hour window, extracted into structured quotes by AI,
-validated and compared by deterministic Python logic, and the lowest
-valid quote's dealer is notified as the winner.
+A customer asks for a vehicle through a public form. The system emails
+one AI-drafted request to every active dealer, collects their replies
+for 24 hours, reads each reply with AI into a structured quote, and then
+**Python** (not AI) validates the quotes and picks the lowest valid one.
+The winning dealer gets a fixed notification. Everything is tracked in
+our own HubSpot-like **CRM**: contacts, dealers, a pipeline board, an
+activity timeline and a manual review queue.
 
-Full functional spec: `AI_Automotive_Broker_Complete_Implementation_Guide.md`
-in this folder. Working rules for changes to this project:
-`CLAUDE.md`.
+- Pipeline rules, statuses and tests: `AI_Automotive_Broker_Complete_Implementation_Guide.md`
+  (with two overrides: **SendGrid** instead of Mailgun, and our **custom CRM** instead of HubSpot).
+- CRM design (entities, stages, endpoints, pages, auth): `CRM_SPEC.md` (v1.0, approved).
+- Working rules for Claude + file index: `CLAUDE.md`. Phase status: `PROGRESS.md`.
 
 ## Architecture
 
 ```
-HubSpot (CRM/form) --webhook--> FastAPI --> HubSpot (dealer pull)
-                                   |
-                                   v
-                          OpenAI (draft 1 email)
-                                   |
-                                   v
-                          Mailgun --> all matched dealers
-                                   |
-                         (dealers reply over ~24h)
-                                   |
-                                   v
-                    Mailgun inbound webhook --> FastAPI
-                                   |
-                  email/HTML/PDF cleaning (stdlib email, BeautifulSoup4, PyMuPDF)
-                                   |
-                                   v
-                    OpenAI (Responses API) --> structured DealerQuote --> SQLite/Postgres
-                                   |
-                                   v
-                         Pydantic validation
-                                   |
-                    (after 24h window closes, background job)
-                                   |
-                  Python: normalize currency (Frankfurter API), pick lowest valid quote
-                                   |
-                                   v
-                          HubSpot (confirm winning dealer)
-                                   |
-                                   v
-                    Mailgun --> fixed winner notification
+Customer ──▶ web/  /request-a-quote  ──▶ POST /api/public/quote-requests
+                                             │  (validation, honeypot, signed form token, rate limit)
+                                             ▼
+                                   CRM: contact + quote request (stage NEW)
+                                             │  background task
+                                             ▼
+                         dealers table (all active) ─▶ OpenAI: ONE outreach draft
+                                             │                 ({{dealer_name}} filled in by Python)
+                                             ▼
+                              SendGrid ─▶ every active dealer   (stage OUTREACH_SENT, 24h window)
+                                             │
+                    dealer replies ─▶ SendGrid Inbound Parse ─▶ POST /webhooks/sendgrid/inbound (ECDSA-verified)
+                                             │  clean (email / BeautifulSoup4 / PyMuPDF)
+                                             ▼
+                          OpenAI: extract DealerQuote ─▶ Pydantic ─▶ stored   (stage COLLECTING)
+                                             │
+                          24h job (APScheduler) — window closed ─▶ Python: validate, convert currency,
+                                             │                   pick lowest valid quote (ties → review)
+                                             ▼
+                     CRM dealer lookup ─▶ SendGrid fixed winner email   (stage NOTIFIED)
+
+Admin ──▶ web/ (pipeline board, requests, review queue, contacts, dealers)
+             └─▶ /api/* (Next.js rewrite, same origin) ─▶ FastAPI /api/admin/*  (session cookie checked here)
 ```
 
-AI is used at exactly two points (drafting the outreach email;
-extracting structured data from a dealer reply) --- never for
-selecting the winner or sending mail. See `CLAUDE.md` for the full rule.
+Rules that never change: AI only drafts the outreach email and extracts
+quotes from replies. Python makes every decision. AI never picks the winner
+and never sends email. Every pipeline event goes on the timeline, and every
+stage change goes through `app/services/pipeline.py::transition_stage()`.
 
 ## Project layout
 
 ```
-app/
-  main.py              FastAPI app + lifespan (initializes the DB, starts the 24h window checker)
-  api/webhooks.py       HubSpot + Mailgun inbound webhook receivers (signature-verified)
-  services/
-    hubspot_service.py  Active dealer pull, winner lookup
-    mailgun_service.py  Outbound broadcast, winner notification, reply-to correlation
-    openai_service.py   AI outreach email + structured quote extraction (Responses API, strict schema)
-    email_service.py    Orchestrates parsers into clean dealer-reply text
-    quote_service.py    Ties extraction -> validation -> storage -> winner -> notify together
-    currency_service.py Currency normalization via Frankfurter (free, no-key exchange-rate API)
-  parsers/               email MIME parsing, HTML cleaning, PDF text extraction
-  business/              validation, duplicate detection, winner selection rules
-  schemas/               CustomerRequest, DealerQuote (Pydantic)
-  jobs/quote_window.py   Background job that evaluates requests after the 24h window
-  utils/                 config, structured logging, webhook signature verification
-  db.py, models.py        SQLAlchemy async engine/session + ORM tables (SQLite by default)
-  repository.py           Async DB-backed persistence (create/read requests & quotes)
-tests/                    pytest suite (29 tests as of this update, incl. a full-pipeline integration test)
+app/                         FastAPI backend: all business logic, DB access, pipeline
+  main.py                    app + lifespan (migrations, 24h checker), CORS, /health
+  cli.py                     python -m app.cli migrate | create-admin | seed-demo
+  db.py, models.py           SQLAlchemy 2.0 async engine + CRM tables (SQLite & Postgres)
+  api/auth.py                /api/auth/login | logout | me
+  api/admin.py               /api/admin/* — contacts, dealers, pipeline, requests, review, stats
+  api/public.py              /api/public/form-token, /api/public/quote-requests
+  api/webhooks.py            /webhooks/sendgrid/inbound
+  services/pipeline.py       stages + transition_stage() (the only stage writer)
+  services/timeline.py       record_event() (the only timeline writer)
+  services/crm_service.py    dealers (Stage 3/20), contacts, request creation
+  services/outreach_service.py  Stage 3–5
+  services/quote_service.py  Stage 6–21 + manual-review actions
+  services/auth_service.py   pwdlib/Argon2 passwords, DB-backed sessions
+  services/rate_limit.py     in-house rate limiter (DB)
+  services/openai_service.py, sendgrid_service.py, currency_service.py, email_service.py
+  business/                  validation + winner selection (pure Python)
+  parsers/, schemas/, utils/, jobs/quote_window.py
+migrations/                  Alembic (initial CRM schema)
+tests/                       pytest — 102 tests (run on SQLite; optionally on Postgres)
+web/                         Next.js 16 admin CRM + public intake form (calls the API only)
+  src/app/(admin)/…          pipeline, requests, requests/[id], requests/new, review, contacts, dealers
+  src/app/(public)/…         login, request-a-quote, request-a-quote/thanks
+  src/proxy.ts               redirect to /login when the session cookie is missing
+  src/lib/                   typed API client, types, formatters, form validation
+  e2e/                       Playwright end-to-end tests
+business/                    go-to-market docs (UK / US) — see business/README.md
 ```
 
 ## Setup
 
+Requirements: Python 3.10+, Node.js 20.9+ (22 recommended), pnpm (`corepack enable` turns it on).
+
+### Backend
+
 ```bash
 cd automotive-broker
-python3 -m venv .venv && source .venv/bin/activate   # or your preferred env manager
+python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env   # fill in real credentials
+cp .env.example .env            # fill in values (see below)
+python -m app.cli migrate       # create/upgrade the database (Alembic)
+python -m app.cli create-admin  # first admin from ADMIN_EMAIL / ADMIN_INITIAL_PASSWORD
+python -m app.cli seed-demo     # optional: 3 clearly fake demo dealers (example.com)
+uvicorn app.main:app --reload   # http://127.0.0.1:8000  (GET /health shows what is configured)
 ```
 
-## Run
+For local development over plain http set `COOKIE_SECURE=false` in `.env`
+(keep it `true` everywhere else). The app starts without OpenAI/SendGrid
+keys; those steps are then recorded as failed on the request timeline.
+
+### Web (admin + public form)
 
 ```bash
-uvicorn app.main:app --reload
+cd web
+corepack enable                 # once, provides pnpm
+pnpm install
+cp .env.example .env.local      # API_BASE_URL=http://127.0.0.1:8000
+pnpm dev                        # http://localhost:3000
 ```
 
-This creates `automotive_broker.db` (SQLite) next to the app on first
-run --- no separate database server needed. Point `DATABASE_URL` at a
-Postgres DSN for production; nothing else needs to change.
+Open `http://localhost:3000/login` (admin) or `http://localhost:3000/request-a-quote` (public form).
 
-- `GET /health` --- liveness check.
-- `POST /webhooks/hubspot` --- HubSpot form-submission webhook (v3-signature verified).
-- `POST /webhooks/mailgun/inbound` --- Mailgun inbound-route webhook (HMAC verified).
+## Environment variables
 
-## Test
+Backend `.env` (see `.env.example` for comments):
+
+| Variable | Purpose |
+|---|---|
+| `OPENAI_API_KEY`, `OPENAI_MODEL` | Outreach draft + quote extraction (Responses API; default model `gpt-4.1`) |
+| `SENDGRID_API_KEY`, `SENDGRID_FROM_EMAIL`, `SENDGRID_INBOUND_DOMAIN`, `SENDGRID_WEBHOOK_PUBLIC_KEY` | Outbound email, reply-to domain, signed inbound webhook |
+| `DATABASE_URL` | SQLite by default; Postgres/Neon `postgresql+asyncpg://…` at deployment |
+| `RUN_MIGRATIONS_ON_STARTUP`, `RUN_SCHEDULER` | Apply migrations on start; run the 24h checker (one process only) |
+| `ADMIN_EMAIL`, `ADMIN_INITIAL_PASSWORD` | First admin (used only by `create-admin`; password ≥ 12 chars) |
+| `ADMIN_SESSION_HOURS`, `COOKIE_SECURE`, `WEB_ORIGIN` | Session length, cookie flag, allowed web origin (CORS + CSRF check) |
+| `APP_SECRET_KEY` | Signs the intake form's anti-spam token |
+| `INTAKE_RATE_LIMIT`, `LOGIN_RATE_LIMIT`, `INTAKE_MIN_FILL_SECONDS` | Spam / brute-force protection |
+| `TIE_BREAK_RULE`, `QUOTE_WINDOW_HOURS`, `SUPPORTED_CURRENCIES`, `EXCHANGE_RATE_API_BASE_URL` | Business rules (safe defaults; guide §58 still open) |
+
+Web `web/.env.local`: `API_BASE_URL` (where FastAPI runs; used server-side by the `/api` rewrite).
+
+## API endpoints
+
+| Method | Path | Who |
+|---|---|---|
+| GET | `/health` | public — DB + which integrations are configured |
+| GET | `/api/public/form-token` | public — signed timestamp for the intake form |
+| POST | `/api/public/quote-requests` | public — intake (202 + reference) |
+| POST | `/webhooks/sendgrid/inbound` | SendGrid (ECDSA signature required) |
+| POST | `/api/auth/login`, `/api/auth/logout` · GET `/api/auth/me` | admin session |
+| GET/POST | `/api/admin/contacts` · GET/PATCH `/api/admin/contacts/{id}` · GET `…/{id}/timeline` | admin |
+| GET/POST | `/api/admin/dealers` · GET/PATCH `/api/admin/dealers/{id}` · POST `…/deactivate`, `…/reactivate` · GET `…/timeline` | admin |
+| GET | `/api/admin/pipeline`, `/api/admin/stats` | admin |
+| GET/POST | `/api/admin/requests` · GET `/api/admin/requests/{id}`, `…/timeline` | admin |
+| POST | `/api/admin/requests/{id}/notes`, `…/cancel`, `…/re-evaluate`, `…/resolve` | admin |
+| GET | `/api/admin/review-queue` · POST `/api/admin/quotes/{id}/review` | admin |
+
+Interactive docs while the backend runs: `http://127.0.0.1:8000/docs`.
+
+## Tests
 
 ```bash
-pytest
+# backend (from the project root, venv active)
+pytest                                   # 102 tests, throwaway SQLite DB per test
+TEST_DATABASE_URL=postgresql+asyncpg://user@localhost/ab_test pytest   # same suite on Postgres (needs asyncpg)
+
+# web (from web/)
+pnpm test                                # Vitest + React Testing Library — 56 tests
+pnpm typecheck && pnpm lint
+pnpm e2e                                 # Playwright — 9 tests; starts the backend (venv active) + built web app
 ```
 
-Every test gets its own throwaway SQLite file (see `conftest.py`) ---
-tests never touch `automotive_broker.db` or each other's data.
+## Dependencies
 
-## Status / what's still open
+Backend: FastAPI, Uvicorn, SQLAlchemy 2 (async) + aiosqlite, Alembic, Pydantic 2,
+pwdlib[argon2], OpenAI SDK (Responses API), httpx, sendgrid (signature helper),
+BeautifulSoup4, PyMuPDF, APScheduler, python-dotenv · tests: pytest, pytest-asyncio.
+Postgres at deployment additionally needs `asyncpg` (to confirm in P8).
 
-This is a working scaffold covering the guide's full pipeline end to
-end, verified by 29 passing tests (including one exercising the whole
-pipeline together, not just each piece in isolation) plus a live
-smoke-test of both webhook endpoints. Built with safe defaults where
-the client hasn't confirmed a rule yet.
+Web: Next.js 16.4.3, React 19.3, TypeScript, Tailwind CSS 4, shadcn/ui
+(Radix UI, lucide-react, class-variance-authority, clsx, tailwind-merge,
+tw-animate-css, sonner) · tests: Vitest, React Testing Library, jsdom, Playwright.
 
-Addressed in this update:
-- **Database**: persistent SQLite (via SQLAlchemy async + aiosqlite),
-  not in-memory. `app/db.py` / `app/models.py` / `app/repository.py`.
-  Swap `DATABASE_URL` for a Postgres DSN when moving beyond a single
-  worker --- the ORM code does not need to change.
-- **Currency conversion**: wired to Frankfurter (frankfurter.dev), a
-  free, no-API-key exchange-rate API, confirmed active as of August
-  2026. **Important**: the actual live HTTP call could not be verified
-  from the sandboxed environment this project was scaffolded in
-  (outbound network there is allowlisted and blocked that host) ---
-  the parsing/error-handling logic is unit-tested against Frankfurter's
-  documented response shape, but run one real request once this is
-  deployed somewhere with normal internet access before relying on it:
-  `curl "https://api.frankfurter.dev/v1/latest?base=EUR&symbols=USD"`.
-- **Tie-breaking**: configurable via `TIE_BREAK_RULE` (`.env`). Default
-  is `manual_review` (raises rather than guessing, per the guide's
-  explicit caution); `earliest_reply` is available once the client has
-  actually confirmed that rule.
+## Status / still open
 
-Still open --- confirm with the client (guide Section 58) before this
-goes to production:
-- **HubSpot schema**: `hubspot_service.py` and the webhook payload
-  parsing in `api/webhooks.py` use placeholder property/field names ---
-  replace with the client's actual custom-object schema (guide Stage 1,
-  Section 43 checklist).
-- **Background job**: `apscheduler` (in-process) is fine for one
-  worker; for multi-worker/production, replace with a real task queue
-  or cron-triggered worker (the database itself is already shared/durable).
-- **Model name**: confirm `gpt-4.1` (in `openai_service.py`) is still
-  the right model choice at build time.
-- **Alembic**: schema changes currently use `create_all` (fine for a
-  first deploy); add Alembic migrations before the schema needs to
-  evolve under real data.
+See `PROGRESS.md` for the live phase table. P0–P7 are built and tested.
+P8 (deployment + real SendGrid inbound test) needs accounts and keys from Donia.
+
+Business rules from guide §58 are **not** decided and keep safe defaults:
+ties → manual review, lowest = vehicle price only (fees shown, not added),
+late replies stored but not compared, delivery time not used for selection.
+Things to verify at deployment: the live Frankfurter currency call, the
+OpenAI model choice, and SendGrid Inbound Parse + signed webhooks end to end.
+
+## Docs index
+
+| File | What it contains | When to use it |
+|---|---|---|
+| `README.md` | Setup, architecture, endpoints, how to run, dependencies | Setting up or running the project |
+| `CLAUDE.md` | Working rules, P0 decisions, file index for Claude | Before changing anything |
+| `AI_Automotive_Broker_Complete_Implementation_Guide.md` | Full functional spec of the pipeline (SendGrid replaces Mailgun; custom CRM replaces HubSpot) | Before changing any pipeline stage |
+| `CRM_SPEC.md` | Custom CRM spec (v1.0, approved): entities, pipeline stages, timeline events, API endpoints, `web/` pages, intake form, admin auth | Before any CRM / `web/` work |
+| `PROGRESS.md` | Phase table, Now/Next, blocked items, open business rules, test status, session log | To see where the project stands |
+| `.env.example` | Backend env var names (no values) | Creating your `.env` |
+| `web/.env.example` | Web env var names (no values) | Creating `web/.env.local` |
+| `web/AGENTS.md` | Next.js's own note for AI agents (bundled docs in `node_modules/next/dist/docs/`); rewritten by `next dev` | Before changing Next.js code |
+| `migrations/README` | Alembic's one-line template note | Rarely |
+| `business/README.md` | Index of all go-to-market docs + shared sales rules | First stop for any sales/marketing work |
+| `business/software-landscape-research.md` | Research (2026-10-27): software UK/US auto brokers and dealers already use (MotorComplete, Automotus, Jacit, Autobroker.io, DealerCenter...), what tier B dealers could be offered, and the layer-not-replace integration plan | Before sales calls, pricing or deciding which CRM integration to build |
+| `business/uk/target-clients.md` | UK client types ranked by fit, target cities, 2-pilot plan, call times, first-call questions | Before a UK lead list or pitch |
+| `business/uk/lead-sources.md` | Where to find UK leads + PECR cold-outreach rules | While prospecting in the UK |
+| `business/uk/pricing-and-pilot.md` | UK prices in £ (pilot + normal) and reasoning | Before quoting a UK lead |
+| `business/uk/leads/` | UK lead batches (`YYYY-MM-DD-<source>.md`) + template in its README | Adding / tracking UK leads |
+| `business/uk/leads/2026-10-28-uk-autobrokers-master.csv` | MASTER UK list, ONE file (all sources, fit A + B): 70 leads. `status` column: 63 verified, 7 unverified (site unreachable). Outreach uses `status = verified` only. 20 rejected leads moved to `_to_delete/2026-10-29-uk-rejected-leads.csv`. Extra columns: `company_number, sic_code, incorporated, source, source_id`. | Main UK list; filter `status = verified` for outreach |
+| `_to_delete/2026-10-29-uk-rejected-leads.csv` | 20 UK leads rejected on 2026-10-29 (finance-only, lease-only, out of area, closed or platform), with the reason in `notes`. Kept for reference, not for outreach. | 20 | Only if the rule changes |
+| `business/us/target-clients.md` | US client types ranked by fit, target states/cities, 2-pilot plan, call times, California autobroker context | Before a US lead list or pitch |
+| `business/us/lead-sources.md` | Where to find US leads + CAN-SPAM cold-outreach rules | While prospecting in the US |
+| `business/us/pricing-and-pilot.md` | US prices in $ (pilot + normal) and reasoning | Before quoting a US lead |
+| `business/us/leads/` | US lead batches (`YYYY-MM-DD-<source>.md`) + template in its README | Adding / tracking US leads |
+| `business/us/leads/2026-10-27-verified-us-autobrokers-active.csv` | MASTER US list: 155 Active CA DMV-licensed (+ Google Maps tier A not found in DMV, marked dmv_status "Not verified") autobrokers (multi-location names removed), 84 of 202 have a website (Google Maps; 16 added 2026-10-28), 41 enriched with Google Maps rating/reviews; region column (San Diego 13, SF Bay 19, LA 54, other CA 69); DMV detail-page data added 2026-10-27 for all 155: owner_name/owner_type, licence issued/expires, wholesale_only flag, call_priority (A 126 / B 29 wholesale-flag / C 47 unverified) | Main list to call/email from; start here for US |
+
+Sales/marketing docs live in `business/` (UK in `business/uk/`, US in `business/us/`); `business/README.md` is their index.
 
 ## Working style
 

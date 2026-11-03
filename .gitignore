@@ -7,3 +7,18 @@ venv/
 *.db
 .DS_Store
 automotive_broker.db
+
+# Files moved out of the way (the Mac shell can't delete); safe to delete
+_to_delete/
+
+# web/ build + test output
+web/node_modules/
+web/.next/
+web/test-results/
+web/playwright-report/
+
+# Lead data (business contact details): keep out of the repo (root folder only)
+/business/
+
+# Local git bundle used to push from the Mac
+*.bundle

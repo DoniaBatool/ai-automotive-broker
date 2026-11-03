@@ -1,57 +1,51 @@
 """
-Webhook signature verification for Mailgun and HubSpot (guide Section 37,
-Recommended Implementation Decision --- 2026 update).
+Webhook signature verification for SendGrid (guide Section
+37, Recommended Implementation Decision --- 2026 update).
 
 Verify BEFORE parsing the payload or doing anything with it. Always
 verify over the raw request bytes, captured before any JSON
 parsing/middleware transforms the body --- re-serializing JSON before
 verifying breaks the signature.
+
+SendGrid signs both its Event Webhook and its Inbound Parse webhook
+(when signing is enabled in the SendGrid dashboard) the same way: ECDSA
+over `timestamp + raw_body`, verified against a public key SendGrid
+gives you (NOT a shared HMAC secret like Mailgun used). The signature
+and timestamp travel in the `X-Twilio-Email-Event-Webhook-Signature` /
+`X-Twilio-Email-Event-Webhook-Timestamp` headers, not in the form body
+--- so for the multipart Inbound Parse webhook, read them from headers
+and verify against the *raw* body bytes, not the parsed form fields.
 """
 from __future__ import annotations
 
-import hashlib
-import hmac
 import time
 from datetime import datetime, timedelta, timezone
 
+from sendgrid.helpers.eventwebhook import EventWebhook
 
-def verify_mailgun_signature(
-    *, timestamp: str, token: str, signature: str, signing_key: str, max_age_seconds: int = 300
+
+def verify_sendgrid_signature(
+    *, payload: bytes, timestamp: str, signature: str, public_key: str, max_age_seconds: int = 300
 ) -> bool:
+    if not signature or not timestamp or not public_key:
+        return False
+
     try:
         if abs(time.time() - int(timestamp)) > max_age_seconds:
             return False
     except (TypeError, ValueError):
         return False
 
-    computed = hmac.new(
-        key=signing_key.encode("utf-8"),
-        msg=f"{timestamp}{token}".encode("utf-8"),
-        digestmod=hashlib.sha256,
-    ).hexdigest()
+    payload_text = payload.decode("utf-8") if isinstance(payload, (bytes, bytearray)) else payload
 
-    return hmac.compare_digest(computed, signature)
-
-
-def verify_hubspot_signature(
-    *, method: str, uri: str, raw_body: bytes, timestamp: str, signature: str,
-    client_secret: str, max_age_ms: int = 5 * 60 * 1000,
-) -> bool:
     try:
-        if abs(time.time() * 1000 - int(timestamp)) > max_age_ms:
-            return False
-    except (TypeError, ValueError):
+        verifier = EventWebhook()
+        ec_public_key = verifier.convert_public_key_to_ecdsa(public_key)
+        return bool(verifier.verify_signature(payload_text, signature, timestamp, ec_public_key))
+    except Exception:
+        # A malformed key/signature is a verification failure, not a
+        # crash --- treat it the same as "invalid signature".
         return False
-
-    base_string = method.upper().encode() + uri.encode() + raw_body + timestamp.encode()
-
-    computed = hmac.new(
-        key=client_secret.encode("utf-8"),
-        msg=base_string,
-        digestmod=hashlib.sha256,
-    ).hexdigest()
-
-    return hmac.compare_digest(computed, signature)
 
 
 class ReplayGuard:

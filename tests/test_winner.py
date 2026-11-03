@@ -12,9 +12,9 @@ from app.business.winner import (
 from app.schemas.dealer_quote import Dealer, DealerQuote
 
 DEALERS = [
-    Dealer(id="1", hubspot_id="1", name="ABC Motors", email="sales@abc.com", status="active"),
-    Dealer(id="2", hubspot_id="2", name="XYZ Cars", email="quotes@xyz.com", status="active"),
-    Dealer(id="3", hubspot_id="3", name="Car World", email="info@carworld.com", status="active"),
+    Dealer(id="1", name="ABC Motors", email="sales@abc.com", status="active"),
+    Dealer(id="2", name="XYZ Cars", email="quotes@xyz.com", status="active"),
+    Dealer(id="3", name="Car World", email="info@carworld.com", status="active"),
 ]
 
 

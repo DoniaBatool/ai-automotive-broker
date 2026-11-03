@@ -1,11 +1,13 @@
 """
-Customer vehicle request, captured from the HubSpot-hosted form
-(Stage 1) and delivered to the backend via webhook (Stage 2).
+Customer vehicle request --- the data the outreach email is drafted
+from (guide Stage 1, CRM_SPEC.md §8.1 incl. Donia's Q-3 additions).
 
-NOTE: exact fields must be confirmed with the client (guide Stage 1) ---
-this is a reasonable starting schema, not final.
+This is the internal shape passed to the AI outreach draft. The public
+intake form's validation lives in app/schemas/crm.py (IntakeRequestIn).
 """
 from __future__ import annotations
+
+from datetime import date
 
 from pydantic import BaseModel, EmailStr
 
@@ -19,6 +21,10 @@ class CustomerRequest(BaseModel):
     vehicle_model: str
     year: int
     trim: str | None = None
+    vehicle_condition: str = "either"  # new | used | either
+    preferred_colour: str | None = None
+    needed_by: date | None = None
     required_features: str | None = None
     budget: float | None = None
+    budget_currency: str | None = None
     requirements: str | None = None

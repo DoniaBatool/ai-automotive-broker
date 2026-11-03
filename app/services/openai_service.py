@@ -7,7 +7,7 @@ Section 39 / Section 64) and nowhere else:
                                 dealer's cleaned reply.
 
 AI never selects the winning quote (that is deterministic Python logic
---- see app/business/winner.py) and never sends email directly (Mailgun
+--- see app/business/winner.py) and never sends email directly (SendGrid
 does that).
 
 Recommended Implementation Decision (2026 update): built on the
@@ -24,15 +24,19 @@ from openai import AsyncOpenAI
 from pydantic import BaseModel, ValidationError
 
 from app.schemas.customer_request import CustomerRequest
-from app.schemas.dealer_quote import Dealer, DealerQuote
+from app.schemas.dealer_quote import DealerQuote
 from app.utils.config import get_settings
 from app.utils.logging import get_logger, log_event
 
 logger = get_logger(__name__)
 
-# Confirm this is still the recommended model at build time --- do not
-# assume it is current by the time this project ships.
+# Default model; override with OPENAI_MODEL. Confirm it is still the
+# recommended model at deployment time.
 DEFAULT_MODEL = "gpt-4.1"
+
+# The outreach draft is written ONCE per request and personalised per
+# dealer in Python by replacing this placeholder (no LLM call per dealer).
+DEALER_NAME_PLACEHOLDER = "{{dealer_name}}"
 
 OUTREACH_SYSTEM_PROMPT = """\
 Create a concise, professional dealer quotation request.
@@ -44,6 +48,11 @@ dates, or customer information.
 
 Ask the dealer to provide the price, currency, availability, delivery
 time, and applicable fees.
+
+The same email is sent to several dealers. Address the dealer only as
+{{dealer_name}} (write that placeholder literally, it is replaced later).
+Do not mention other dealers. Do not include the customer's email
+address or phone number. Return only the email body, no subject line.
 """
 
 EXTRACTION_SYSTEM_PROMPT = """\
@@ -88,35 +97,61 @@ def _strict_json_schema(model: type[BaseModel]) -> dict[str, Any]:
     return schema
 
 
+class OpenAINotConfiguredError(RuntimeError):
+    """OPENAI_API_KEY is not set --- the app still runs, but AI steps
+    are recorded as failed on the timeline instead of crashing startup."""
+
+
+def personalise_outreach(template: str, dealer_name: str) -> str:
+    """Python (not AI) fills in the dealer's name for each recipient."""
+    if DEALER_NAME_PLACEHOLDER in template:
+        return template.replace(DEALER_NAME_PLACEHOLDER, dealer_name)
+    return template
+
+
 class OpenAIService:
     def __init__(self) -> None:
         settings = get_settings()
-        self._client = AsyncOpenAI(api_key=settings.openai_api_key)
+        self._model = settings.openai_model or DEFAULT_MODEL
+        # None when no key is configured (graceful degradation).
+        self._client = AsyncOpenAI(api_key=settings.openai_api_key) if settings.openai_api_key else None
 
-    async def generate_dealer_email(
-        self, customer_request: CustomerRequest, dealer: Dealer
-    ) -> str:
-        """Stage 4: one outreach email template, personalized/sent per
-        dealer via Mailgun (guide's 'Important design decision' --- do not
-        call the LLM separately for every dealer unless truly needed)."""
+    def _require_client(self) -> AsyncOpenAI:
+        if self._client is None:
+            raise OpenAINotConfiguredError("OPENAI_API_KEY is not set")
+        return self._client
+
+    async def generate_dealer_email(self, customer_request: CustomerRequest) -> str:
+        """Stage 4: ONE outreach email template per request, containing
+        the {{dealer_name}} placeholder; personalise_outreach() fills it
+        in per dealer (guide's 'Important design decision' --- no LLM call
+        per dealer)."""
+        client = self._require_client()
+        cr = customer_request
+        budget = (
+            f"{cr.budget:,.2f} {cr.budget_currency or ''}".strip() if cr.budget is not None else "not specified"
+        )
         user_input = (
-            f"Customer request:\n"
-            f"Vehicle: {customer_request.vehicle_make} {customer_request.vehicle_model} "
-            f"{customer_request.year}\n"
-            f"Trim: {customer_request.trim or 'not specified'}\n"
-            f"Required features: {customer_request.required_features or 'none specified'}\n\n"
-            f"Dealer: {dealer.name}"
+            "Customer request:\n"
+            f"Vehicle: {cr.vehicle_make} {cr.vehicle_model} {cr.year}\n"
+            f"Trim: {cr.trim or 'not specified'}\n"
+            f"Condition: {cr.vehicle_condition}\n"
+            f"Preferred colour: {cr.preferred_colour or 'not specified'}\n"
+            f"Needed by: {cr.needed_by.isoformat() if cr.needed_by else 'not specified'}\n"
+            f"Required features: {cr.required_features or 'none specified'}\n"
+            f"Budget: {budget}\n"
+            f"Other requirements: {cr.requirements or 'none'}\n"
         )
 
-        response = await self._client.responses.create(
-            model=DEFAULT_MODEL,
+        response = await client.responses.create(
+            model=self._model,
             input=[
                 {"role": "system", "content": OUTREACH_SYSTEM_PROMPT},
                 {"role": "user", "content": user_input},
             ],
         )
 
-        log_event(logger, stage="AI_OUTREACH_EMAIL", status="SUCCESS", dealer_id=dealer.id)
+        log_event(logger, stage="AI_OUTREACH_EMAIL", status="SUCCESS")
         return response.output_text
 
     async def extract_quote(self, cleaned_email: str) -> DealerQuote:
@@ -127,8 +162,9 @@ class OpenAIService:
         validation (e.g. price <= 0 despite Stage 16.2's constraint) ---
         callers MUST handle this without losing the reply (guide
         Section 33)."""
-        response = await self._client.responses.create(
-            model=DEFAULT_MODEL,
+        client = self._require_client()
+        response = await client.responses.create(
+            model=self._model,
             input=[
                 {"role": "system", "content": EXTRACTION_SYSTEM_PROMPT},
                 {"role": "user", "content": cleaned_email},
