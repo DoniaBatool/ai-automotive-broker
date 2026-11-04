@@ -54,6 +54,17 @@ describe("LoginForm", () => {
     expect(replace).not.toHaveBeenCalled()
   })
 
+  it("toggles password visibility with the eye button", async () => {
+    const user = userEvent.setup()
+    render(<LoginForm />)
+    const input = screen.getByLabelText("Password") as HTMLInputElement
+    expect(input.type).toBe("password")
+    await user.click(screen.getByRole("button", { name: "Show password" }))
+    expect(input.type).toBe("text")
+    await user.click(screen.getByRole("button", { name: "Hide password" }))
+    expect(input.type).toBe("password")
+  })
+
   it("keeps the button disabled until both fields are filled", () => {
     render(<LoginForm />)
     expect(screen.getByRole("button", { name: "Sign in" })).toBeDisabled()
