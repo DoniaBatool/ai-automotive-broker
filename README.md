@@ -129,6 +129,29 @@ Backend `.env` (see `.env.example` for comments):
 
 Web `web/.env.local`: `API_BASE_URL` (where FastAPI runs; used server-side by the `/api` rewrite).
 
+## Deployment (P8)
+
+| Part | Where | Notes |
+|---|---|---|
+| Database | Neon Postgres | URL format `postgresql+asyncpg://USER:PASSWORD@HOST/DB?ssl=require`. Remove Neon's `channel_binding=require` option: asyncpg rejects it. |
+| Backend (`app/`) | Railway, built from the root `Dockerfile` | Listens on Railway's `PORT`. Migrations run on startup (`RUN_MIGRATIONS_ON_STARTUP=true`); run the scheduler in one process only (`RUN_SCHEDULER=true`). Check `GET /health`. |
+| Web (`web/`) | Vercel, root directory `web`, Next.js preset | Set `API_BASE_URL` to the Railway public URL. `/api/*` is proxied to the backend so the login cookie stays same-site. |
+
+Backend variables to set on Railway (names only; see `.env.example`):
+`DATABASE_URL`, `APP_SECRET_KEY`, `ADMIN_EMAIL`, `ADMIN_INITIAL_PASSWORD`,
+`OPENAI_API_KEY`, `OPENAI_MODEL`, `COOKIE_SECURE=true`, `WEB_ORIGIN` (the
+Vercel URL), `RUN_MIGRATIONS_ON_STARTUP`, `RUN_SCHEDULER`, `TIE_BREAK_RULE`,
+`QUOTE_WINDOW_HOURS`, `SUPPORTED_CURRENCIES`, `ADMIN_SESSION_HOURS`,
+`LOG_LEVEL`, and later the SendGrid set: `SENDGRID_API_KEY`,
+`SENDGRID_FROM_EMAIL`, `SENDGRID_INBOUND_DOMAIN`,
+`SENDGRID_WEBHOOK_PUBLIC_KEY`. Create the first admin once with
+`python -m app.cli create-admin`.
+
+SendGrid inbound (after a domain is bought): authenticate the sender domain
+(SPF/DKIM), point an MX record of a `parse.` subdomain at SendGrid, add an
+Inbound Parse route to the Railway backend URL `/webhooks/sendgrid/inbound` (not the Vercel URL), and enable the signed
+webhook key.
+
 ## API endpoints
 
 | Method | Path | Who |
@@ -165,7 +188,7 @@ pnpm e2e                                 # Playwright — 9 tests; starts the ba
 Backend: FastAPI, Uvicorn, SQLAlchemy 2 (async) + aiosqlite, Alembic, Pydantic 2,
 pwdlib[argon2], OpenAI SDK (Responses API), httpx, sendgrid (signature helper),
 BeautifulSoup4, PyMuPDF, APScheduler, python-dotenv · tests: pytest, pytest-asyncio.
-Postgres at deployment additionally needs `asyncpg` (to confirm in P8).
+Postgres (Neon) uses `asyncpg`; SQLAlchemy is installed with its `asyncio` extra (pulls in `greenlet`).
 
 Web: Next.js 16.4.3, React 19.3, TypeScript, Tailwind CSS 4, shadcn/ui
 (Radix UI, lucide-react, class-variance-authority, clsx, tailwind-merge,
@@ -174,7 +197,7 @@ tw-animate-css, sonner) · tests: Vitest, React Testing Library, jsdom, Playwrig
 ## Status / still open
 
 See `PROGRESS.md` for the live phase table. P0–P7 are built and tested.
-P8 (deployment + real SendGrid inbound test) needs accounts and keys from Donia.
+P8 is in progress: the backend (Railway), web (Vercel) and database (Neon) are deployed and the admin login works. The real SendGrid inbound test waits for a domain.
 
 Business rules from guide §58 are **not** decided and keep safe defaults:
 ties → manual review, lowest = vehicle price only (fees shown, not added),
@@ -196,6 +219,8 @@ OpenAI model choice, and SendGrid Inbound Parse + signed webhooks end to end.
 | `web/AGENTS.md` | Next.js's own note for AI agents (bundled docs in `node_modules/next/dist/docs/`); rewritten by `next dev` | Before changing Next.js code |
 | `migrations/README` | Alembic's one-line template note | Rarely |
 | `business/README.md` | Index of all go-to-market docs + shared sales rules | First stop for any sales/marketing work |
+| `business/social-posts.md` | Launch posts for LinkedIn (profile, company page, groups), Facebook (page, groups), X (account, communities) and Instagram (page, group); honest status, `[LINK]` placeholders | Before posting about the project; ask Claude for one platform at a time |
+| `business/uk/website-pilot-scan-2026-11-04.md` | Pilot scan of 5 UK lead websites (software signals from the homepage) and the batch plan for the rest | Before scanning more lead sites or pitching UK leads |
 | `business/software-landscape-research.md` | Research (2026-10-27): software UK/US auto brokers and dealers already use (MotorComplete, Automotus, Jacit, Autobroker.io, DealerCenter...), what tier B dealers could be offered, and the layer-not-replace integration plan | Before sales calls, pricing or deciding which CRM integration to build |
 | `business/uk/target-clients.md` | UK client types ranked by fit, target cities, 2-pilot plan, call times, first-call questions | Before a UK lead list or pitch |
 | `business/uk/lead-sources.md` | Where to find UK leads + PECR cold-outreach rules | While prospecting in the UK |

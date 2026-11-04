@@ -100,6 +100,8 @@ remove its row. The same row also goes in README.md's Docs index (and in
 | `web/AGENTS.md` | Next.js's own note for AI agents: read the bundled docs in `web/node_modules/next/dist/docs/` before writing Next code (rewritten by `next dev`) | Before changing anything in `web/` |
 | `migrations/README` | Alembic's one-line template note | Rarely |
 | `business/README.md` | Index of all go-to-market docs + shared sales rules (pilot offer, product readiness, who pays third-party costs) | First stop for any sales/marketing work |
+| `business/social-posts.md` | Launch posts for LinkedIn, Facebook, X and Instagram (profile/page/group versions); honest status, `[LINK]` placeholders | Before posting about the project; give one platform at a time when Donia asks |
+| `business/uk/website-pilot-scan-2026-11-04.md` | Pilot scan of 5 UK lead websites (homepage software signals) + batch plan | Before scanning more lead sites |
 | `business/software-landscape-research.md` | Research (2026-10-27): software UK/US auto brokers and dealers already use (MotorComplete, Automotus, Jacit, Autobroker.io, DealerCenter...), what tier B dealers could be offered, and the layer-not-replace integration plan | Before sales calls, pricing or deciding which CRM integration to build |
 | `business/uk/target-clients.md` | UK client types ranked by fit, target cities (London, Manchester, Birmingham, Leeds first), 2-pilot plan, call times, first-call questions | Before a UK lead list or pitch |
 | `business/uk/lead-sources.md` | Where to find UK leads + PECR cold-outreach rules | While prospecting in the UK |
@@ -120,7 +122,7 @@ for both goes in `business/`. Lead lists Donia brings go in
 folder's README table. Every new file gets a row here, in
 `business/README.md` and in README.md's Docs index.
 
-**GitHub repo (planned):** `DoniaBatool/ai-automotive-broker`, private.
+**GitHub repo:** `DoniaBatool/ai-automotive-broker`, private (created 2026-11-03). `business/` is gitignored (lead data stays out of the repo).
 
 ## Architecture Rule (do not violate)
 
@@ -189,9 +191,12 @@ folder's README table. Every new file gets a row here, in
 ## Current Status
 
 `PROGRESS.md` is the live status (phase table, tests, what needs Donia).
-In short (2026-10-27): P0--P7 built and tested --- backend 102 pytest
-(SQLite + Postgres), web 56 Vitest + 9 Playwright. P8 (deployment, Neon,
-real SendGrid inbound test) needs Donia's accounts/keys.
+In short (2026-11-04): P0--P7 built and tested --- backend 102 pytest,
+web 57 Vitest (+ 9 Playwright at last full run). P8 is in progress:
+backend on Railway (Dockerfile), web on Vercel, database on Neon, first
+admin created. Still open: a domain, SendGrid setup (outbound + Inbound
+Parse) and the real end-to-end test with 4 test inboxes. OpenAI model:
+`gpt-6.1-sol` is available on Donia's account (set `OPENAI_MODEL`).
 
 Guide §58 business rules are **still not decided** --- safe defaults
 stay (see `PROGRESS.md`). Don't invent a rule.

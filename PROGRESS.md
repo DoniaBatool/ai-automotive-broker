@@ -1,8 +1,8 @@
 # PROGRESS.md — AI Automotive Broker (custom CRM build)
 
-Last updated: 2026-10-27 (session 4)
+Last updated: 2026-11-04 (session 6)
 
-## Overall: ~89% done (P0–P7 ✅ built and tested; P8 deployment needs Donia's accounts)
+## Overall: ~94% done (P0–P7 ✅ built and tested; P8 🔄 deployed, real SendGrid inbound test waits for a domain)
 
 Weighting: each of the 9 phases counts equally (~11%).
 
@@ -18,29 +18,27 @@ Weighting: each of the 9 phases counts equally (~11%).
 | P5 | `web/` scaffold: Next.js 16.4.3 + shadcn/ui + Tailwind 4, admin shell, login, `proxy.ts`, `/api` rewrite, typed API client, Vitest + Playwright | ✅ done 2026-10-27 |
 | P6 | `web/` pages: pipeline board, requests table, request detail (quotes side by side, replies, sent emails, notes, timeline, actions), new request, review queue, contacts, dealers (list/new/detail), public intake form + thank-you | ✅ done 2026-10-27 |
 | P7 | HubSpot code removed (moved to `_to_delete/`), HubSpot env vars and docs removed; end-to-end tests (backend integration + Playwright) | ✅ done 2026-10-27 |
-| P8 | Deployment (backend + web, Postgres on Neon) + real SendGrid inbound test | ⏳ not started — needs Donia (see below) |
+| P8 | Deployment (backend + web, Postgres on Neon) + real SendGrid inbound test | 🔄 in progress — Neon Postgres, backend on Railway (`/health`: database true, OpenAI configured), web on Vercel, first admin created and login works. Still open: domain, SendGrid setup, real inbound test |
 
 ## Now
 
-- All buildable work is done. Waiting for Donia: commit/push, review the implementation notes (CRM_SPEC.md §14), and the P8 accounts below.
+- P8 deployment is live (Railway backend, Vercel web, Neon). Waiting for Donia to buy a domain (1–2 days), then SendGrid setup and the real end-to-end test. Meanwhile: set `OPENAI_MODEL`, SendGrid account + Single Sender (outbound only), review CRM_SPEC.md §14.
 
 ## Next (3 steps)
 
-1. Donia commits the work and pushes to `DoniaBatool/ai-automotive-broker` (private); runs it locally once (README → Setup) and clicks through the CRM.
-2. P8 hosting decision + accounts: backend host, `web/` host (e.g. Vercel), Neon project, domain; add `asyncpg` (confirm version) for Postgres.
-3. P8 real test: SendGrid sender/domain authentication + Inbound Parse MX + signed webhook key; one real end-to-end request with test dealer inboxes; verify the live Frankfurter call and the OpenAI model.
+1. Domain bought → SendGrid domain authentication (SPF/DKIM), Inbound Parse on a `parse.` subdomain (MX), signed-webhook public key → add the four `SENDGRID_*` variables on Railway.
+2. Real end-to-end test: one request, 4 real test inboxes (3 dealers + 1 spare), real replies; verify the live Frankfurter call and the OpenAI model (`gpt-6.1-sol` is available on Donia's account).
+3. Docs: CRM_SPEC.md §14 sign-off; then pilot outreach (UK/US) using `business/`.
 
 ## Blocked / needs Donia
 
 | Item | Needed for |
 |---|---|
-| **Commit + push** (repo not created yet; changes since the 3rd commit are uncommitted) | safety of the work |
 | Review CRM_SPEC.md §14 "implementation notes" (additive details decided during the build, incl. one bug fix in the outreach greeting) | sign-off |
-| Hosting choice for backend + `web/`, and a domain (the `/api` rewrite keeps the cookie same-site either way) | P8 |
-| Neon Postgres project + connection string; approve `asyncpg` | P8 |
-| OpenAI API key; confirm model (`OPENAI_MODEL`, default `gpt-4.1`) | real outreach/extraction |
-| SendGrid account, verified sender/domain, Inbound Parse domain (MX records) + signed-webhook public key | P8 real inbound test |
-| A few real or test dealer inboxes for the first live run | P8 |
+| A domain (Donia is buying one in 1–2 days) | SendGrid domain auth + Inbound Parse |
+| SendGrid account, verified sender/domain, Inbound Parse domain (MX records) + signed-webhook public key; then `SENDGRID_API_KEY`, `SENDGRID_FROM_EMAIL`, `SENDGRID_INBOUND_DOMAIN`, `SENDGRID_WEBHOOK_PUBLIC_KEY` on Railway | P8 real inbound test |
+| Set `OPENAI_MODEL=gpt-6.1-sol` on Railway (listed as available on the account); confirm strict structured output with one real call | real outreach/extraction |
+| 4 real test inboxes (3 dealers + 1 spare) | P8 real test |
 | Guide §58 business rules (below) — only if Donia wants to change the safe defaults | anytime |
 
 ## Business rules still open (guide §58) — safe defaults kept, not invented
@@ -62,10 +60,10 @@ Weighting: each of the 9 phases counts equally (~11%).
 
 | Suite | Result | When |
 |---|---|---|
-| Backend `pytest` (SQLite) | **102 passed** | 2026-10-27 |
+| Backend `pytest` (SQLite, fresh venv, Python 3.14) | **102 passed** | 2026-11-04 |
 | Backend `pytest` on Postgres 16 (`TEST_DATABASE_URL`) | **102 passed** | 2026-10-27 |
 | Alembic migration | upgrade / downgrade / `alembic check` clean on SQLite + Postgres | 2026-10-27 |
-| `web/` Vitest + React Testing Library | **56 passed** | 2026-10-27 |
+| `web/` Vitest + React Testing Library | **57 passed** (new login show/hide password test) | 2026-11-04 |
 | `web/` Playwright E2E (desktop + mobile, real backend) | **9 passed** | 2026-10-27 |
 | `web/` `tsc --noEmit`, `eslint`, `next build` | clean | 2026-10-27 |
 
@@ -87,3 +85,5 @@ Weighting: each of the 9 phases counts equally (~11%).
 | 2026-10-28 | BVRLA Leasing Broker directory checked (postcode search near London, Birmingham, Manchester, Leeds): +19 leads with phone and website (18 fit B, 1 fit A). UK master now 90 rows (39 websites, 43 phones). New `uk-tier-a-all-sources.csv` = 56 fit A leads from all sources. The old 30-row backup in `_to_delete/` is a subset of the master and was left there for Donia to delete. **No app code changed.** | code unchanged | Donia: delete the old backup file; choose Apollo/Vibe or Companies House directors for owner emails; Autotrader, Motors.co.uk and Trustpilot still to check |
 | 2026-10-29 | Verified the 34 fit-B UK rows (16 FCA + 18 BVRLA) via website, FCA and search checks. Result: 62 verified, 18 rejected, 10 unverified (7 sites unreachable: 403, 522 or DNS; 3 need a manual check). Single UK master kept (90 rows, `status` column); `uk-tier-a-all-sources.csv` moved to `_to_delete/`. Verification rule drafted and documented in `business/uk/lead-sources.md` (not yet confirmed by Donia). | No app code changed. | Donia: confirm the verification rule; decide lease-only brokers (currently rejected); delete `_to_delete/` copies and the project copy of tier A. Retry 10 unverified rows later. |
 | 2026-10-29 | Recheck: Streamline verified; Car Finance R Us and Moto rejected; 20 rejected leads moved out of the master to `_to_delete/2026-10-29-uk-rejected-leads.csv`. UK master now 70 leads: 63 verified, 7 unverified (unreachable sites; Mac browser also blocked for 4). | No app code changed. | Donia: confirm the verification rule and lease-only rule; retry the 7 unverified sites later; delete the project copy of tier A and `_to_delete/` backups. |
+| 2026-11-03 – 2026-11-04 | Session 6 (P8 deployment): private GitHub repo `ai-automotive-broker` (Donia pushed from her Mac); `business/` and `*.bundle` gitignored. Neon Postgres (asyncpg; the `channel_binding=require` option must be removed from the URL), backend on Railway via Dockerfile (`sqlalchemy[asyncio]` for greenlet; `${PORT}` honored), web on Vercel (root directory `web`, `API_BASE_URL`), `WEB_ORIGIN` set, first admin created, login works. Login form got a show/hide password button. OpenAI key set; account lists `gpt-6.1-sol`, `gpt-6-astra`, `gpt-6.1-terra`, `gpt-6-luna`, `gpt-4.1`. SendGrid not yet configured (no domain). | 102 pytest, 57 Vitest (run 2026-11-04) | Domain → SendGrid → real end-to-end test; docs; CRM_SPEC §14 sign-off |
+| 2026-11-04 | Business: pilot website scan of 5 UK lead sites (homepage software signals; `business/uk/website-pilot-scan-2026-11-04.md`), social launch posts for LinkedIn, Facebook, X and Instagram (`business/social-posts.md`). README, CLAUDE.md, business/README.md updated. **No app code changed.** | code unchanged | Scan the 18 remaining UK sites in batches of 10, then the US list |
