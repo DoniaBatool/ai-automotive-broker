@@ -9,6 +9,7 @@ transition_stage().
 """
 from __future__ import annotations
 
+import re
 from datetime import timedelta
 
 from app.db import get_session, utcnow
@@ -22,6 +23,37 @@ from app.utils.config import get_settings
 from app.utils.logging import get_logger, log_event
 
 logger = get_logger(__name__)
+
+
+_SIGNOFF_LINE = re.compile(
+    r"^(best regards|kind regards|warm regards|regards|sincerely|yours sincerely|best wishes|thank you|thanks)[,.!]?$",
+    re.IGNORECASE,
+)
+
+
+def strip_trailing_signoff(text: str) -> str:
+    """Remove a closing line the AI may still add, so the fixed signature
+    is the only sign-off."""
+    lines = text.rstrip().splitlines()
+    while lines and not lines[-1].strip():
+        lines.pop()
+    if lines and _SIGNOFF_LINE.match(lines[-1].strip()):
+        lines.pop()
+    return "\n".join(lines).rstrip()
+
+
+def add_signature(body: str) -> str:
+    """Append the fixed, non-AI sender signature (settings: OUTREACH_SENDER_*)."""
+    settings = get_settings()
+    signature = ["Regards,"]
+    for part in (settings.outreach_sender_name, settings.outreach_sender_business, settings.outreach_sender_email):
+        if part:
+            signature.append(part)
+    return (
+        f"{strip_trailing_signoff(body)}\n\n"
+        "Please reply to this email with your quote.\n\n"
+        + "\n".join(signature)
+    )
 
 
 def outreach_subject(request: QuoteRequest) -> str:
@@ -78,7 +110,7 @@ async def run_outreach(request_id: str) -> None:
         subject = outreach_subject(request)
         sent = 0
         for dealer in dealers:
-            body = personalise_outreach(template, dealer.name)
+            body = add_signature(personalise_outreach(template, dealer.name))
             outbound = OutboundEmail(
                 request_id=request_id, dealer_id=dealer.id, kind="OUTREACH",
                 to_email=dealer.email, reply_to=reply_to, subject=subject, body=body,

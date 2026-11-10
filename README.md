@@ -117,8 +117,9 @@ Backend `.env` (see `.env.example` for comments):
 
 | Variable | Purpose |
 |---|---|
-| `OPENAI_API_KEY`, `OPENAI_MODEL` | Outreach draft + quote extraction (Responses API; default model `gpt-4.1`) |
+| `OPENAI_API_KEY`, `OPENAI_MODEL` | Outreach draft + quote extraction (Responses API; default model `gpt-4.1`; `gpt-4.1-mini` verified with `scripts/check_openai.py`) |
 | `SENDGRID_API_KEY`, `SENDGRID_FROM_EMAIL`, `SENDGRID_INBOUND_DOMAIN`, `SENDGRID_WEBHOOK_PUBLIC_KEY` | Outbound email, reply-to domain, signed inbound webhook |
+| `OUTREACH_SENDER_NAME`, `OUTREACH_SENDER_BUSINESS`, `OUTREACH_SENDER_EMAIL` | Fixed signature Python appends to every outreach email (AI never writes it); email defaults to `SENDGRID_FROM_EMAIL` |
 | `DATABASE_URL` | SQLite by default; Postgres/Neon `postgresql+asyncpg://…` at deployment |
 | `RUN_MIGRATIONS_ON_STARTUP`, `RUN_SCHEDULER` | Apply migrations on start; run the 24h checker (one process only) |
 | `ADMIN_EMAIL`, `ADMIN_INITIAL_PASSWORD` | First admin (used only by `create-admin`; password ≥ 12 chars) |

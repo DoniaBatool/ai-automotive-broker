@@ -23,6 +23,7 @@ from typing import Any
 from openai import AsyncOpenAI
 from pydantic import BaseModel, ValidationError
 
+from app.business.validation import normalize_currency_code
 from app.schemas.customer_request import CustomerRequest
 from app.schemas.dealer_quote import DealerQuote
 from app.utils.config import get_settings
@@ -53,6 +54,8 @@ The same email is sent to several dealers. Address the dealer only as
 {{dealer_name}} (write that placeholder literally, it is replaced later).
 Do not mention other dealers. Do not include the customer's email
 address or phone number. Return only the email body, no subject line.
+Do not add a closing line, sign-off or signature: the application adds
+the sender's signature itself.
 """
 
 EXTRACTION_SYSTEM_PROMPT = """\
@@ -62,6 +65,11 @@ Do not invent missing values.
 
 Extract the quoted price, currency, vehicle, dealer identity, and
 delivery information.
+
+Give the currency as a 3-letter ISO 4217 code: GBP for pounds or the
+pound sign, EUR for euros or the euro sign, USD for dollars or the dollar
+sign. If the dealer names another currency, use its ISO code. If no
+currency is stated, leave it null.
 
 If the price, currency, or vehicle match is missing, ambiguous, or
 contradictory, set needs_review to true and give a short review_reason
@@ -187,6 +195,9 @@ class OpenAIService:
                 detail=str(exc).replace("\n", " "),
             )
             raise QuoteExtractionError(str(exc)) from exc
+
+        # Python owns currency handling: map "pounds" / "£" etc. to ISO codes.
+        quote.currency = normalize_currency_code(quote.currency)
 
         log_event(
             logger,

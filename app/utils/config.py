@@ -46,6 +46,15 @@ class Settings:
         # Public key from SendGrid's signed-webhook settings (ECDSA).
         self.sendgrid_webhook_public_key: str = os.getenv("SENDGRID_WEBHOOK_PUBLIC_KEY", "")
 
+        # Fixed signature appended to every outreach email by Python (never by
+        # the AI). Business defaults to the product name; the reply address
+        # defaults to the SendGrid sender.
+        self.outreach_sender_name: str = os.getenv("OUTREACH_SENDER_NAME", "").strip()
+        self.outreach_sender_business: str = os.getenv("OUTREACH_SENDER_BUSINESS", "QuoteKeys").strip()
+        self.outreach_sender_email: str = (
+            os.getenv("OUTREACH_SENDER_EMAIL", "").strip() or self.sendgrid_from_email
+        )
+
         # Database --- SQLite by default; Postgres (Neon) at deployment,
         # e.g. postgresql+asyncpg://user:pass@host/db
         self.database_url: str = os.getenv(

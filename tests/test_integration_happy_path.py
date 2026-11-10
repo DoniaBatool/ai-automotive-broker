@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, patch
 
 from sqlalchemy import select
 
+from app.services.outreach_service import add_signature
 from app.db import get_session, utcnow
 from app.jobs.quote_window import check_deadlines
 from app.models import ActivityEvent, DealerQuote, OutboundEmail, QuoteRequest
@@ -39,8 +40,10 @@ async def test_full_pipeline_picks_the_lowest_valid_quote(configured_env, client
         request_id = response.json()["reference"]
         # Personalised in Python, one AI draft for both dealers
         bodies = sorted(call.kwargs["text"] for call in send.await_args_list)
-        assert bodies == ["Hello ABC Motors, please send your best quote.",
-                          "Hello XYZ Cars, please send your best quote."]
+        # ... then the fixed (non-AI) signature is appended to each email.
+        assert bodies == [add_signature("Hello ABC Motors, please send your best quote."),
+                          add_signature("Hello XYZ Cars, please send your best quote.")]
+        assert all(b.count("Please reply to this email with your quote.") == 1 for b in bodies)
 
     # Higher-priced quote arrives first --- winner is by price, not order.
     replies = [

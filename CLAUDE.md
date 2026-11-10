@@ -201,7 +201,7 @@ web 57 Vitest (+ 9 Playwright at last full run). P8 is in progress:
 backend on Railway (Dockerfile), web on Vercel, database on Neon, first
 admin created. Still open: a domain, SendGrid setup (outbound + Inbound
 Parse) and the real end-to-end test with 4 test inboxes. OpenAI model:
-`gpt-6.1-sol` is available on Donia's account (set `OPENAI_MODEL`).
+`gpt-4.1-mini` (checked 2026-11-10 with `scripts/check_openai.py`; `gpt-6.1-sol` was NOT available on the key). Currency words/symbols are mapped to ISO codes in Python (`normalize_currency_code`); outreach emails get a fixed Python signature (`OUTREACH_SENDER_*`).
 
 Guide §58 business rules are **still not decided** --- safe defaults
 stay (see `PROGRESS.md`). Don't invent a rule.
