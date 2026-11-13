@@ -39,8 +39,11 @@ async def lifespan(app: FastAPI):
             logger.error("Database migration failed: %s", exc)
     if not settings.openai_configured:
         logger.warning("OPENAI_API_KEY not set --- AI drafting/extraction will be recorded as failed.")
-    if not settings.sendgrid_configured:
-        logger.warning("SendGrid not fully configured --- outreach/notifications will be recorded as failed.")
+    if not settings.email_configured:
+        logger.warning(
+            "Email provider '%s' not fully configured --- outreach/notifications will be recorded as failed.",
+            settings.email_provider,
+        )
     scheduler = start_scheduler() if settings.run_scheduler else None
     logger.info("Automotive broker backend started.")
     yield
@@ -81,4 +84,6 @@ async def health() -> dict:
         "database": db_ok,
         "openai_configured": settings.openai_configured,
         "sendgrid_configured": settings.sendgrid_configured,
+        "email_provider": settings.email_provider,
+        "email_configured": settings.email_configured,
     }

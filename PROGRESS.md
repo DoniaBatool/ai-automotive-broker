@@ -1,8 +1,8 @@
 # PROGRESS.md — AI Automotive Broker (custom CRM build)
 
-Last updated: 2026-11-10 (session 7)
+Last updated: 2026-11-13 (session 8)
 
-## Overall: ~94% done (P0–P7 ✅ built and tested; P8 🔄 deployed, real SendGrid inbound test waits for a domain)
+## Overall: ~95% done (P0–P7 ✅ built and tested; P8 🔄 deployed; email now has a Resend demo path, the real inbound test waits for Resend receiving + webhook)
 
 Weighting: each of the 9 phases counts equally (~11%).
 
@@ -22,12 +22,12 @@ Weighting: each of the 9 phases counts equally (~11%).
 
 ## Now
 
-- P8 deployment is live (Railway backend, Vercel web, Neon). Waiting for Donia to buy a domain (1–2 days), then SendGrid setup and the real end-to-end test. Meanwhile: set `OPENAI_MODEL`, SendGrid account + Single Sender (outbound only), review CRM_SPEC.md §14.
+- P8: backend, web and Neon are live. SendGrid is blocked for Donia (trial unavailable in Pakistan), so the demo uses **Resend** (`EMAIL_PROVIDER=resend`); SendGrid stays for client deployments. Resend domain `getchairfill.co.uk` is **Verified** (Ireland region, sending records in Cloudflare). Code for the Resend path is done and tested (session 8). Next: API key, receiving subdomain MX, webhook, Railway variables, real end-to-end test. Runbook: `docs/EMAIL_PROVIDERS.md`.
 
 ## Next (3 steps)
 
-1. Domain bought → SendGrid domain authentication (SPF/DKIM), Inbound Parse on a `parse.` subdomain (MX), signed-webhook public key → add the four `SENDGRID_*` variables on Railway.
-2. Real end-to-end test: one request, 4 real test inboxes (3 dealers + 1 spare), real replies; verify the live Frankfurter call and the OpenAI model (`gpt-6.1-sol` is available on Donia's account).
+1. Resend: create the API key, enable receiving on the `parse.` subdomain only (never the root MX), replace the old `parse` → `mx.sendgrid.net` MX, add the webhook (`/webhooks/resend/inbound`, event `email.received`), then set `EMAIL_PROVIDER=resend` + the four `RESEND_*` variables on Railway (see runbook A).
+2. Real end-to-end test: one request, 4 real test inboxes, real replies; verify the live Frankfurter call and that the Resend received-email fetch works with the chosen API key permission.
 3. Docs: CRM_SPEC.md §14 sign-off; then pilot outreach (UK/US) using `business/`.
 
 ## Blocked / needs Donia
@@ -35,10 +35,8 @@ Weighting: each of the 9 phases counts equally (~11%).
 | Item | Needed for |
 |---|---|
 | Review CRM_SPEC.md §14 "implementation notes" (additive details decided during the build, incl. one bug fix in the outreach greeting) | sign-off |
-| A domain (Donia is buying one in 1–2 days) | SendGrid domain auth + Inbound Parse |
-| SendGrid account, verified sender/domain, Inbound Parse domain (MX records) + signed-webhook public key; then `SENDGRID_API_KEY`, `SENDGRID_FROM_EMAIL`, `SENDGRID_INBOUND_DOMAIN`, `SENDGRID_WEBHOOK_PUBLIC_KEY` on Railway | P8 real inbound test |
-| Set `OPENAI_MODEL=gpt-6.1-sol` on Railway (listed as available on the account); confirm strict structured output with one real call | real outreach/extraction |
-| 4 real test inboxes (3 dealers + 1 spare) | P8 real test |
+| Resend API key, receiving MX on `parse.getchairfill.co.uk`, webhook secret; then `EMAIL_PROVIDER=resend`, `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `RESEND_INBOUND_DOMAIN`, `RESEND_WEBHOOK_SECRET` on Railway | P8 real inbound test (demo) |
+| SendGrid: only when a paying client arrives, on the client's own account (runbook B in `docs/EMAIL_PROVIDERS.md`) | client deployments |
 | Guide §58 business rules (below) — only if Donia wants to change the safe defaults | anytime |
 
 ## Business rules still open (guide §58) — safe defaults kept, not invented
@@ -60,7 +58,8 @@ Weighting: each of the 9 phases counts equally (~11%).
 
 | Suite | Result | When |
 |---|---|---|
-| Backend `pytest` (SQLite, fresh venv, Python 3.14) | **102 passed** | 2026-11-04 |
+| Backend `pytest` (SQLite, cloud copy, Python 3.13) | **156 passed** (127 + 29 Resend tests) | 2026-11-13 |
+| Backend `pytest` (SQLite, fresh venv, Python 3.14) | 102 passed (older run) | 2026-11-04 |
 | Backend `pytest` on Postgres 16 (`TEST_DATABASE_URL`) | **102 passed** | 2026-10-27 |
 | Alembic migration | upgrade / downgrade / `alembic check` clean on SQLite + Postgres | 2026-10-27 |
 | `web/` Vitest + React Testing Library | **57 passed** (new login show/hide password test) | 2026-11-04 |
@@ -88,3 +87,4 @@ Weighting: each of the 9 phases counts equally (~11%).
 | 2026-11-03 – 2026-11-04 | Session 6 (P8 deployment): private GitHub repo `ai-automotive-broker` (Donia pushed from her Mac); `business/` and `*.bundle` gitignored. Neon Postgres (asyncpg; the `channel_binding=require` option must be removed from the URL), backend on Railway via Dockerfile (`sqlalchemy[asyncio]` for greenlet; `${PORT}` honored), web on Vercel (root directory `web`, `API_BASE_URL`), `WEB_ORIGIN` set, first admin created, login works. Login form got a show/hide password button. OpenAI key set; account lists `gpt-6.1-sol`, `gpt-6-astra`, `gpt-6.1-terra`, `gpt-6-luna`, `gpt-4.1`. SendGrid not yet configured (no domain). | 102 pytest, 57 Vitest (run 2026-11-04) | Domain → SendGrid → real end-to-end test; docs; CRM_SPEC §14 sign-off |
 | 2026-11-04 | Business: pilot website scan of 5 UK lead sites (homepage software signals; `business/uk/website-pilot-scan-2026-11-04.md`), social launch posts for LinkedIn, Facebook, X and Instagram (`business/social-posts.md`). README, CLAUDE.md, business/README.md updated. **No app code changed.** | code unchanged | Scan the 18 remaining UK sites in batches of 10, then the US list |
 | 2026-11-10 | Session 7 (P8 prep): `scripts/check_openai.py` (real OpenAI call, fake data) confirmed gpt-4.1-mini works with the strict schema; `gpt-6.1-sol` is NOT on the key. Found and fixed two issues: (1) dealer currency written as "pounds"/"£" was rejected as unsupported -> extraction prompt now asks for ISO codes + Python `normalize_currency_code` (symbols/words -> GBP/USD/EUR; "$" read as USD); (2) outreach emails had no sender identity -> Python appends a fixed signature from `OUTREACH_SENDER_NAME/BUSINESS/EMAIL` and strips any AI sign-off. One existing test (integration happy path) updated on purpose: it compared the exact email body, which now includes the signature. Finding: SendGrid Inbound Parse signing is enabled through the SendGrid API (security policy), not the Event Webhook toggle. `OPENAI_MODEL=gpt-4.1-mini` set on Railway; 4 test dealers added in the CRM. | 127 pytest pass (SQLite, cloud copy; 102 old + 25 new) | Run `pytest` on the Mac; SendGrid trial + domain auth on `getchairfill.co.uk` (Cloudflare DNS), Inbound Parse on a `parse.` subdomain, real end-to-end test |
+| 2026-11-13 | Session 8 (email provider): SendGrid trial is unavailable in Pakistan, so added **Resend** next to SendGrid behind `EMAIL_PROVIDER=resend\|sendgrid` (`get_email_service()`; same methods, pipeline untouched). New: `resend_service.py` (POST /emails, fetch received email, raw download), `email_provider.py`, Svix HMAC verifier, `POST /webhooks/resend/inbound` (verify -> ignore other events -> dedupe on `email_id` -> background fetch -> existing reply pipeline; never drops a reply: raw MIME, then parsed fields, then a placeholder to manual review), health shows `email_provider`/`email_configured`. Reply-to is `reply+<request_id>@RESEND_INBOUND_DOMAIN`. Winner text shared by both providers. Runbook `docs/EMAIL_PROVIDERS.md` (Resend demo + SendGrid new-client checklist). Resend domain `getchairfill.co.uk` Verified (Ireland), DNS added manually in Cloudflare. Existing SendGrid tests untouched. | 156 pytest pass (SQLite, cloud copy; 127 old + 29 new) | Run `pytest` on the Mac; Resend API key, receiving MX on `parse.` (replace SendGrid MX), webhook, Railway variables, real end-to-end test |

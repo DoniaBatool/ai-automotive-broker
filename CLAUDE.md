@@ -32,7 +32,10 @@ business rules (Section 58).
 ## Overrides on the guide (apply everywhere)
 
 1. **Email provider = SendGrid**, not Mailgun. Wherever the guide says
-   Mailgun, use SendGrid.
+   Mailgun, use SendGrid. **Demo exception (2026-11-13):** SendGrid's trial is
+   unavailable in Pakistan, so the demo runs on **Resend** (`EMAIL_PROVIDER=resend`);
+   client deployments use SendGrid with the client's own account. Both are
+   implemented behind `get_email_service()`; see `docs/EMAIL_PROVIDERS.md`.
 2. **HubSpot is replaced by the custom CRM.** Wherever the guide says
    HubSpot (form, webhook, dealer custom object, dealer lookup,
    write-back), use the custom CRM instead (see `CRM_SPEC.md` §0 for the
@@ -95,6 +98,7 @@ remove its row. The same row also goes in README.md's Docs index (and in
 | `CRM_SPEC.md` | Custom CRM spec (v1.0, approved 2026-10-26): entities, fields, pipeline stages, timeline events, API endpoints, `web/` pages, intake form, admin auth --- mapped to the guide sections it replaces | Before any CRM work (P1--P7); **source of truth for the CRM** |
 | `PROGRESS.md` | Phase table P0--P8, Now/Next, blocked items, open business rules, test status, session log | Start and end of every session/step |
 | `README.md` | Setup, architecture, API endpoints, how to run, dependencies, Docs index | Humans setting up / running the project |
+| `docs/EMAIL_PROVIDERS.md` | Resend (demo) vs SendGrid (clients): `EMAIL_PROVIDER` switch, env vars, runbooks A (Resend) and B (SendGrid, new-client checklist) | Any email setup, or when Donia says "SendGrid setup for a new client" |
 | `.env.example` | Backend env var names (no values) | Setting up `.env` |
 | `web/.env.example` | Web env var names (no values) | Setting up `web/.env.local` |
 | `web/AGENTS.md` | Next.js's own note for AI agents: read the bundled docs in `web/node_modules/next/dist/docs/` before writing Next code (rewritten by `next dev`) | Before changing anything in `web/` |

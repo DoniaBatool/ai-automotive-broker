@@ -28,6 +28,7 @@ Customer ──▶ web/  /request-a-quote  ──▶ POST /api/public/quote-requ
                               SendGrid ─▶ every active dealer   (stage OUTREACH_SENT, 24h window)
                                              │
                     dealer replies ─▶ SendGrid Inbound Parse ─▶ POST /webhooks/sendgrid/inbound (ECDSA-verified)
+                                  or Resend receiving ─▶ POST /webhooks/resend/inbound (Svix-verified)   [EMAIL_PROVIDER]
                                              │  clean (email / BeautifulSoup4 / PyMuPDF)
                                              ▼
                           OpenAI: extract DealerQuote ─▶ Pydantic ─▶ stored   (stage COLLECTING)
@@ -56,7 +57,7 @@ app/                         FastAPI backend: all business logic, DB access, pip
   api/auth.py                /api/auth/login | logout | me
   api/admin.py               /api/admin/* — contacts, dealers, pipeline, requests, review, stats
   api/public.py              /api/public/form-token, /api/public/quote-requests
-  api/webhooks.py            /webhooks/sendgrid/inbound
+  api/webhooks.py            /webhooks/sendgrid/inbound, /webhooks/resend/inbound
   services/pipeline.py       stages + transition_stage() (the only stage writer)
   services/timeline.py       record_event() (the only timeline writer)
   services/crm_service.py    dealers (Stage 3/20), contacts, request creation
@@ -64,7 +65,7 @@ app/                         FastAPI backend: all business logic, DB access, pip
   services/quote_service.py  Stage 6–21 + manual-review actions
   services/auth_service.py   pwdlib/Argon2 passwords, DB-backed sessions
   services/rate_limit.py     in-house rate limiter (DB)
-  services/openai_service.py, sendgrid_service.py, currency_service.py, email_service.py
+  services/openai_service.py, sendgrid_service.py, resend_service.py, email_provider.py, currency_service.py, email_service.py
   business/                  validation + winner selection (pure Python)
   parsers/, schemas/, utils/, jobs/quote_window.py
 migrations/                  Alembic (initial CRM schema)
@@ -119,7 +120,9 @@ Backend `.env` (see `.env.example` for comments):
 |---|---|
 | `OPENAI_API_KEY`, `OPENAI_MODEL` | Outreach draft + quote extraction (Responses API; default model `gpt-4.1`; `gpt-4.1-mini` verified with `scripts/check_openai.py`) |
 | `SENDGRID_API_KEY`, `SENDGRID_FROM_EMAIL`, `SENDGRID_INBOUND_DOMAIN`, `SENDGRID_WEBHOOK_PUBLIC_KEY` | Outbound email, reply-to domain, signed inbound webhook |
-| `OUTREACH_SENDER_NAME`, `OUTREACH_SENDER_BUSINESS`, `OUTREACH_SENDER_EMAIL` | Fixed signature Python appends to every outreach email (AI never writes it); email defaults to `SENDGRID_FROM_EMAIL` |
+| `EMAIL_PROVIDER` | `resend` (demo) or `sendgrid` (client deployments, default). See `docs/EMAIL_PROVIDERS.md` |
+| `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `RESEND_INBOUND_DOMAIN`, `RESEND_WEBHOOK_SECRET` | Resend: send, reply-to subdomain, signed (Svix) inbound webhook |
+| `OUTREACH_SENDER_NAME`, `OUTREACH_SENDER_BUSINESS`, `OUTREACH_SENDER_EMAIL` | Fixed signature Python appends to every outreach email (AI never writes it); email defaults to the active provider's from-address |
 | `DATABASE_URL` | SQLite by default; Postgres/Neon `postgresql+asyncpg://…` at deployment |
 | `RUN_MIGRATIONS_ON_STARTUP`, `RUN_SCHEDULER` | Apply migrations on start; run the 24h checker (one process only) |
 | `ADMIN_EMAIL`, `ADMIN_INITIAL_PASSWORD` | First admin (used only by `create-admin`; password ≥ 12 chars) |
@@ -161,6 +164,7 @@ webhook key.
 | GET | `/api/public/form-token` | public — signed timestamp for the intake form |
 | POST | `/api/public/quote-requests` | public — intake (202 + reference) |
 | POST | `/webhooks/sendgrid/inbound` | SendGrid (ECDSA signature required) |
+| POST | `/webhooks/resend/inbound` | Resend `email.received` (Svix signature required) |
 | POST | `/api/auth/login`, `/api/auth/logout` · GET `/api/auth/me` | admin session |
 | GET/POST | `/api/admin/contacts` · GET/PATCH `/api/admin/contacts/{id}` · GET `…/{id}/timeline` | admin |
 | GET/POST | `/api/admin/dealers` · GET/PATCH `/api/admin/dealers/{id}` · POST `…/deactivate`, `…/reactivate` · GET `…/timeline` | admin |
@@ -215,6 +219,7 @@ OpenAI model choice, and SendGrid Inbound Parse + signed webhooks end to end.
 | `AI_Automotive_Broker_Complete_Implementation_Guide.md` | Full functional spec of the pipeline (SendGrid replaces Mailgun; custom CRM replaces HubSpot) | Before changing any pipeline stage |
 | `CRM_SPEC.md` | Custom CRM spec (v1.0, approved): entities, pipeline stages, timeline events, API endpoints, `web/` pages, intake form, admin auth | Before any CRM / `web/` work |
 | `PROGRESS.md` | Phase table, Now/Next, blocked items, open business rules, test status, session log | To see where the project stands |
+| `docs/EMAIL_PROVIDERS.md` | Resend (demo) and SendGrid (clients): how the `EMAIL_PROVIDER` switch works, env vars, step-by-step runbooks, new-client checklist | Setting up email for the demo or for a new client |
 | `.env.example` | Backend env var names (no values) | Creating your `.env` |
 | `web/.env.example` | Web env var names (no values) | Creating `web/.env.local` |
 | `web/AGENTS.md` | Next.js's own note for AI agents (bundled docs in `node_modules/next/dist/docs/`); rewritten by `next dev` | Before changing Next.js code |

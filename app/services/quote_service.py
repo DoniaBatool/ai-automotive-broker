@@ -24,7 +24,8 @@ from app.services.currency_service import BASE_CURRENCY, CurrencyConversionError
 from app.services.email_service import process_dealer_reply
 from app.services.openai_service import OpenAIService, QuoteExtractionError
 from app.services.pipeline import Stage, transition_stage
-from app.services.sendgrid_service import SendGridService
+from app.services.email_provider import get_email_service
+from app.services.sendgrid_service import SendGridService  # noqa: F401  (kept: tests patch it)
 from app.services.timeline import record_event
 from app.utils.config import get_settings
 from app.utils.logging import get_logger, log_event
@@ -302,7 +303,7 @@ async def _finish_with_winner(
     await session.commit()
 
     # Stage 21 --- fixed, non-AI notification
-    sendgrid = SendGridService()
+    sendgrid = get_email_service()
     subject, body = sendgrid.winner_notification(
         dealer_name=dealer.name, customer_name=request.customer_name,
         customer_email=request.customer_email, vehicle=request.vehicle,

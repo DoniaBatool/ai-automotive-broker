@@ -17,7 +17,8 @@ from app.models import OutboundEmail, QuoteRequest
 from app.services import crm_service
 from app.services.openai_service import OpenAIService, personalise_outreach
 from app.services.pipeline import Stage, transition_stage
-from app.services.sendgrid_service import SendGridService
+from app.services.email_provider import get_email_service
+from app.services.sendgrid_service import SendGridService  # noqa: F401  (kept: tests patch it)
 from app.services.timeline import record_event
 from app.utils.config import get_settings
 from app.utils.logging import get_logger, log_event
@@ -105,7 +106,7 @@ async def run_outreach(request_id: str) -> None:
         await session.commit()
 
         # Stage 5 --- SendGrid send, one email per dealer (AI never sends)
-        sendgrid = SendGridService()
+        sendgrid = get_email_service()
         reply_to = sendgrid.reply_to_address(request_id)
         subject = outreach_subject(request)
         sent = 0

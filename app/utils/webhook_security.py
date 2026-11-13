@@ -18,6 +18,9 @@ and verify against the *raw* body bytes, not the parsed form fields.
 """
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -46,6 +49,32 @@ def verify_sendgrid_signature(
         # A malformed key/signature is a verification failure, not a
         # crash --- treat it the same as "invalid signature".
         return False
+
+
+def verify_svix_signature(
+    *, payload: bytes, svix_id: str, timestamp: str, signature_header: str,
+    secret: str, max_age_seconds: int = 300,
+) -> bool:
+    """Resend signs webhooks with Svix: HMAC-SHA256 over
+    "<svix-id>.<svix-timestamp>.<raw body>" using the base64-decoded part
+    of the `whsec_...` secret. The `svix-signature` header holds one or
+    more space-separated "v1,<base64>" values. Verify over the RAW bytes."""
+    if not (svix_id and timestamp and signature_header and secret):
+        return False
+    try:
+        if abs(time.time() - int(timestamp)) > max_age_seconds:
+            return False
+        key = base64.b64decode(secret.removeprefix("whsec_"))
+    except (TypeError, ValueError):
+        return False
+
+    signed = f"{svix_id}.{timestamp}.".encode() + bytes(payload)
+    expected = base64.b64encode(hmac.new(key, signed, hashlib.sha256).digest()).decode()
+    for part in signature_header.split():
+        version, _, value = part.partition(",")
+        if version == "v1" and hmac.compare_digest(value, expected):
+            return True
+    return False
 
 
 class ReplayGuard:

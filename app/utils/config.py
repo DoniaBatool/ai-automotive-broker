@@ -46,13 +46,30 @@ class Settings:
         # Public key from SendGrid's signed-webhook settings (ECDSA).
         self.sendgrid_webhook_public_key: str = os.getenv("SENDGRID_WEBHOOK_PUBLIC_KEY", "")
 
+        # Which email provider sends outreach/notifications and receives
+        # replies: "sendgrid" (client deployments) or "resend" (demo).
+        # See docs/EMAIL_PROVIDERS.md. Unknown values fall back to sendgrid.
+        provider = os.getenv("EMAIL_PROVIDER", "sendgrid").strip().lower()
+        self.email_provider: str = provider if provider in {"sendgrid", "resend"} else "sendgrid"
+
+        # Resend --- used for the demo (SendGrid needs a trial that is not
+        # available in every country). Receiving shares the sending key.
+        self.resend_api_key: str = os.getenv("RESEND_API_KEY", "")
+        self.resend_from_email: str = os.getenv("RESEND_FROM_EMAIL", "")
+        # Subdomain whose MX points at Resend receiving, e.g.
+        # parse.example.com --- used to build reply+<request_id>@<domain>.
+        self.resend_inbound_domain: str = os.getenv("RESEND_INBOUND_DOMAIN", "")
+        # Signing secret of the Resend webhook (whsec_...), Svix HMAC.
+        self.resend_webhook_secret: str = os.getenv("RESEND_WEBHOOK_SECRET", "")
+
         # Fixed signature appended to every outreach email by Python (never by
         # the AI). Business defaults to the product name; the reply address
-        # defaults to the SendGrid sender.
+        # defaults to the active provider's sender address.
         self.outreach_sender_name: str = os.getenv("OUTREACH_SENDER_NAME", "").strip()
         self.outreach_sender_business: str = os.getenv("OUTREACH_SENDER_BUSINESS", "QuoteKeys").strip()
         self.outreach_sender_email: str = (
-            os.getenv("OUTREACH_SENDER_EMAIL", "").strip() or self.sendgrid_from_email
+            os.getenv("OUTREACH_SENDER_EMAIL", "").strip()
+            or (self.resend_from_email if self.email_provider == "resend" else self.sendgrid_from_email)
         )
 
         # Database --- SQLite by default; Postgres (Neon) at deployment,
@@ -110,6 +127,15 @@ class Settings:
     @property
     def sendgrid_configured(self) -> bool:
         return bool(self.sendgrid_api_key and self.sendgrid_from_email and self.sendgrid_inbound_domain)
+
+    @property
+    def resend_configured(self) -> bool:
+        return bool(self.resend_api_key and self.resend_from_email and self.resend_inbound_domain)
+
+    @property
+    def email_configured(self) -> bool:
+        """True when the ACTIVE provider (EMAIL_PROVIDER) is fully set up."""
+        return self.resend_configured if self.email_provider == "resend" else self.sendgrid_configured
 
 
 _PROCESS_SECRET: str | None = None
