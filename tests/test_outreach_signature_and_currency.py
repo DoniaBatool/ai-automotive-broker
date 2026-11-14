@@ -132,3 +132,27 @@ async def test_extract_quote_raises_after_all_attempts_fail(monkeypatch):
     with pytest.raises(openai_module.QuoteExtractionError):
         await service.extract_quote("hello")
     assert len(fake.calls) == openai_module.EXTRACTION_MAX_ATTEMPTS
+
+
+def test_winner_notification_uses_sender_signature(monkeypatch):
+    from app.services.sendgrid_service import SendGridService
+    settings = get_settings()
+    monkeypatch.setattr(settings, "outreach_sender_name", "Example Sender")
+    monkeypatch.setattr(settings, "outreach_sender_business", "Example Brand")
+    monkeypatch.setattr(settings, "outreach_sender_email", "quotes@example.com")
+    _, body = SendGridService.winner_notification(
+        dealer_name="Example Motors", customer_name="Jane Example",
+        customer_email="jane@example.com", vehicle="Corolla")
+    assert body.endswith("Regards,\nExample Sender\nExample Brand\nquotes@example.com")
+    assert "Automotive Broker" not in body
+
+
+def test_winner_notification_falls_back_when_no_sender_set(monkeypatch):
+    from app.services.sendgrid_service import SendGridService
+    settings = get_settings()
+    for key in ("outreach_sender_name", "outreach_sender_business", "outreach_sender_email"):
+        monkeypatch.setattr(settings, key, "")
+    _, body = SendGridService.winner_notification(
+        dealer_name="Example Motors", customer_name="Jane Example",
+        customer_email="jane@example.com", vehicle="Corolla")
+    assert body.endswith("Regards,\nAutomotive Broker")

@@ -34,6 +34,7 @@ from __future__ import annotations
 import httpx
 
 from app.utils.config import get_settings
+from app.utils.signature import signature_block
 from app.utils.logging import get_logger, log_event
 
 logger = get_logger(__name__)
@@ -133,8 +134,7 @@ class SendGridService:
             "Vehicle:\n"
             f"{vehicle}\n\n"
             "Please proceed with the next step.\n\n"
-            "Regards,\n"
-            "Automotive Broker"
+            + signature_block()
         )
         return subject, body
 

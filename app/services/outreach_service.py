@@ -21,6 +21,7 @@ from app.services.email_provider import get_email_service
 from app.services.sendgrid_service import SendGridService  # noqa: F401  (kept: tests patch it)
 from app.services.timeline import record_event
 from app.utils.config import get_settings
+from app.utils.signature import signature_block
 from app.utils.logging import get_logger, log_event
 
 logger = get_logger(__name__)
@@ -45,15 +46,10 @@ def strip_trailing_signoff(text: str) -> str:
 
 def add_signature(body: str) -> str:
     """Append the fixed, non-AI sender signature (settings: OUTREACH_SENDER_*)."""
-    settings = get_settings()
-    signature = ["Regards,"]
-    for part in (settings.outreach_sender_name, settings.outreach_sender_business, settings.outreach_sender_email):
-        if part:
-            signature.append(part)
     return (
         f"{strip_trailing_signoff(body)}\n\n"
         "Please reply to this email with your quote.\n\n"
-        + "\n".join(signature)
+        + signature_block()
     )
 
 
