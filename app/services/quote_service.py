@@ -135,6 +135,9 @@ async def handle_dealer_reply(raw_email: bytes, request_id: str, *, recipient: s
             extracted = await OpenAIService().extract_quote(processed.clean_text)
             # Trust the verified envelope sender over anything the model returned.
             extracted.dealer_email = sender  # type: ignore[assignment]
+            # The model may leave the name empty; the dealers table knows who this is.
+            if dealer and not (extracted.dealer_name or "").strip():
+                extracted.dealer_name = dealer.name
             extraction_error = None
         except (QuoteExtractionError, Exception) as exc:  # noqa: BLE001
             # model_construct: built from data we verified ourselves; skip
