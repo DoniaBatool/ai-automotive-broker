@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { Suspense, useState } from "react"
+import { Suspense, useEffect, useState } from "react"
 import { Car, ClipboardCheck, KanbanSquare, List, LogOut, Menu, Store, Users } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet"
@@ -81,6 +81,12 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const me = useApi<Admin>("/auth/me")
   const stats = useApi<Stats>("/admin/stats")
   const [open, setOpen] = useState(false)
+  const reloadStats = stats.reload
+  // Keep the sidebar badge fresh: new dealer replies arrive while the page is open.
+  useEffect(() => {
+    const id = window.setInterval(reloadStats, 30_000)
+    return () => window.clearInterval(id)
+  }, [reloadStats])
   const reviewCount = (stats.data?.needs_review ?? 0) + (stats.data?.pending_quote_reviews ?? 0)
 
   async function logout() {

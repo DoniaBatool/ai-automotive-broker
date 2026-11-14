@@ -78,6 +78,11 @@ in by the application, not by you.
 """
 
 
+EXTRACTION_MAX_ATTEMPTS = 3
+EXTRACTION_MAX_OUTPUT_TOKENS = 1000
+EXTRACTION_MAX_INPUT_CHARS = 20000
+
+
 class QuoteExtractionError(Exception):
     """Raised when the model's output cannot be turned into a valid
     DealerQuote at all (schema violation despite Structured Outputs).
@@ -171,30 +176,41 @@ class OpenAIService:
         callers MUST handle this without losing the reply (guide
         Section 33)."""
         client = self._require_client()
-        response = await client.responses.create(
-            model=self._model,
-            input=[
-                {"role": "system", "content": EXTRACTION_SYSTEM_PROMPT},
-                {"role": "user", "content": cleaned_email},
-            ],
-            text={
-                "format": {
-                    "type": "json_schema",
-                    "name": "dealer_quote",
-                    "schema": _strict_json_schema(DealerQuote),
-                    "strict": True,
-                }
-            },
-        )
-
-        try:
-            quote = DealerQuote.model_validate_json(response.output_text)
-        except ValidationError as exc:
-            log_event(
-                logger, stage="AI_QUOTE_EXTRACTION", status="SCHEMA_VALIDATION_FAILED",
-                detail=str(exc).replace("\n", " "),
+        # Dealer replies can carry long quoted threads; the quote is always in
+        # the newest part, so cap the input to keep the model focused.
+        email_text = cleaned_email[:EXTRACTION_MAX_INPUT_CHARS]
+        last_error: ValidationError | None = None
+        quote: DealerQuote | None = None
+        for attempt in range(1, EXTRACTION_MAX_ATTEMPTS + 1):
+            response = await client.responses.create(
+                model=self._model,
+                input=[
+                    {"role": "system", "content": EXTRACTION_SYSTEM_PROMPT},
+                    {"role": "user", "content": email_text},
+                ],
+                text={
+                    "format": {
+                        "type": "json_schema",
+                        "name": "dealer_quote",
+                        "schema": _strict_json_schema(DealerQuote),
+                        "strict": True,
+                    }
+                },
+                max_output_tokens=EXTRACTION_MAX_OUTPUT_TOKENS,
             )
-            raise QuoteExtractionError(str(exc)) from exc
+            try:
+                quote = DealerQuote.model_validate_json(response.output_text)
+                break
+            except ValidationError as exc:
+                last_error = exc
+                log_event(
+                    logger, stage="AI_QUOTE_EXTRACTION",
+                    status="SCHEMA_VALIDATION_FAILED",
+                    detail=f"attempt {attempt}/{EXTRACTION_MAX_ATTEMPTS}: "
+                    + str(exc).replace("\n", " ")[:300],
+                )
+        if quote is None:
+            raise QuoteExtractionError(str(last_error)) from last_error
 
         # Python owns currency handling: map "pounds" / "£" etc. to ISO codes.
         quote.currency = normalize_currency_code(quote.currency)

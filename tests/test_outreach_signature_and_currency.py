@@ -91,3 +91,44 @@ async def test_extract_quote_maps_pounds_to_gbp(monkeypatch):
 def test_prompts_ask_for_iso_currency_and_no_signature():
     assert "ISO 4217" in openai_module.EXTRACTION_SYSTEM_PROMPT
     assert "signature" in openai_module.OUTREACH_SYSTEM_PROMPT
+
+
+class _SeqResponses:
+    def __init__(self, texts):
+        self._texts = list(texts)
+        self.calls = []
+
+    async def create(self, **kwargs):
+        self.calls.append(kwargs)
+        return SimpleNamespace(output_text=self._texts.pop(0))
+
+
+_GOOD = (
+    '{"dealer_name":"Sample Autos","dealer_email":"a@sampleautos.example.com",'
+    '"vehicle":"Corolla","price":17400,"currency":"GBP","delivery_time":null,'
+    '"availability":null,"additional_fees":null,"needs_review":false,'
+    '"review_reason":null,"received_at":null}'
+)
+
+
+async def test_extract_quote_retries_after_broken_json(monkeypatch):
+    monkeypatch.setattr(get_settings(), "openai_api_key", "test-key")
+    service = OpenAIService()
+    fake = _SeqResponses(['{"dealer_name":"Sam', _GOOD])
+    service._client = SimpleNamespace(responses=fake)
+    quote = await service.extract_quote("x" * 50000)
+    assert quote.price == 17400
+    assert len(fake.calls) == 2
+    assert fake.calls[0]["max_output_tokens"] == openai_module.EXTRACTION_MAX_OUTPUT_TOKENS
+    assert len(fake.calls[0]["input"][1]["content"]) == openai_module.EXTRACTION_MAX_INPUT_CHARS
+
+
+async def test_extract_quote_raises_after_all_attempts_fail(monkeypatch):
+    import pytest
+    monkeypatch.setattr(get_settings(), "openai_api_key", "test-key")
+    service = OpenAIService()
+    fake = _SeqResponses(["{broken"] * openai_module.EXTRACTION_MAX_ATTEMPTS)
+    service._client = SimpleNamespace(responses=fake)
+    with pytest.raises(openai_module.QuoteExtractionError):
+        await service.extract_quote("hello")
+    assert len(fake.calls) == openai_module.EXTRACTION_MAX_ATTEMPTS
