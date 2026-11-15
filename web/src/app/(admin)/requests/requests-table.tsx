@@ -62,7 +62,7 @@ export function RequestsTable() {
         <EmptyState title="No requests found" hint={q || stage ? "Try a different search or stage." : "New requests from the public form will show up here."} />
       ) : null}
       {list.data && list.data.items.length > 0 ? (
-        <div className="rounded-lg border bg-card">
+        <div className="overflow-hidden rounded-2xl border border-border/80 bg-card shadow-card">
           <Table>
             <TableHeader>
               <TableRow>

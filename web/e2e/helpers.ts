@@ -4,7 +4,7 @@ import { E2E_ADMIN } from "../playwright.config"
 export async function login(page: Page, next = "/pipeline") {
   await page.goto(`/login?next=${encodeURIComponent(next)}`)
   await page.getByLabel("Email").fill(E2E_ADMIN.email)
-  await page.getByLabel("Password").fill(E2E_ADMIN.password)
+  await page.getByLabel("Password", { exact: true }).fill(E2E_ADMIN.password)
   await page.getByRole("button", { name: "Sign in" }).click()
   await expect(page).toHaveURL(new RegExp(next.replace(/[/?]/g, "\\$&")))
 }

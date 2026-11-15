@@ -39,12 +39,12 @@ export function LoginForm() {
   }
 
   return (
-    <Card className="w-full max-w-sm">
+    <Card className="rise-in relative w-full max-w-sm border-white/10 shadow-[0_24px_64px_rgb(2_6_23/0.5)]">
       <CardHeader className="items-center text-center">
-        <span className="mb-2 flex size-10 items-center justify-center rounded-md bg-primary text-primary-foreground">
-          <Car className="size-5" aria-hidden />
+        <span className="brand-gradient mb-2 flex size-12 items-center justify-center justify-self-center rounded-2xl text-white shadow-[0_8px_20px_rgb(79_70_229/0.4)]">
+          <Car className="size-6" aria-hidden />
         </span>
-        <CardTitle className="text-xl">Admin login</CardTitle>
+        <CardTitle className="text-xl tracking-tight">Admin login</CardTitle>
         <CardDescription>Automotive Broker CRM</CardDescription>
       </CardHeader>
       <CardContent>

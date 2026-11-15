@@ -3,7 +3,7 @@
 import Link from "next/link"
 import { useState } from "react"
 import { toast } from "sonner"
-import { Check, Loader2, X } from "lucide-react"
+import { AlertTriangle, Check, Loader2, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -44,7 +44,7 @@ function QuoteReviewCard({ quote, onDone }: { quote: ReviewQuote; onDone: () => 
   }
 
   return (
-    <Card data-testid="review-quote">
+    <Card data-testid="review-quote" className="border-l-4 border-l-amber-400">
       <CardHeader className="gap-1">
         <CardTitle className="text-base">{quote.dealer_name}</CardTitle>
         <p className="text-sm text-muted-foreground">
@@ -53,13 +53,16 @@ function QuoteReviewCard({ quote, onDone }: { quote: ReviewQuote; onDone: () => 
           {quote.received_at ? ` · ${formatDateTime(quote.received_at)}` : ""}
         </p>
         {quote.review_reason ? (
-          <p className="rounded bg-amber-50 px-2 py-1 text-sm text-amber-950">Why: {quote.review_reason}</p>
+          <p className="flex items-start gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm break-words text-amber-950 ring-1 ring-amber-200">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600" aria-hidden />
+            <span className="min-w-0">Why: {quote.review_reason}</span>
+          </p>
         ) : null}
       </CardHeader>
       <CardContent className="grid gap-4 md:grid-cols-2">
         <div>
           <p className="mb-1 text-xs font-medium text-muted-foreground">Dealer&apos;s reply</p>
-          <pre className="max-h-56 overflow-auto rounded-md border bg-muted/40 p-3 font-sans text-sm whitespace-pre-wrap">
+          <pre className="max-h-56 overflow-auto rounded-xl border bg-muted/50 p-3 font-sans text-sm whitespace-pre-wrap">
             {quote.reply_text || "(no text)"}
           </pre>
         </div>
@@ -120,10 +123,10 @@ export function ReviewQueueView() {
       {queue.data && queue.data.requests.length > 0 ? (
         <section aria-labelledby="requests-heading" className="space-y-3">
           <h2 id="requests-heading" className="text-lg font-semibold">Requests waiting for a decision ({queue.data.requests.length})</h2>
-          <ul className="divide-y rounded-lg border bg-card">
+          <ul className="divide-y overflow-hidden rounded-2xl border border-border/80 bg-card shadow-card">
             {queue.data.requests.map((r) => (
               <li key={r.request_id}>
-                <Link href={`/requests/${r.request_id}`} className="flex flex-wrap items-center gap-3 px-4 py-3 hover:bg-muted/60">
+                <Link href={`/requests/${r.request_id}`} className="flex flex-wrap items-center gap-3 px-4 py-3 transition-colors duration-150 hover:bg-accent/50">
                   <span className="font-medium">{r.vehicle}</span>
                   <span className="text-sm text-muted-foreground">{r.customer_name}</span>
                   <StageBadge stage={r.status} />

@@ -170,8 +170,13 @@ folder's README table. Every new file gets a row here, in
 > apply to any work in `web/`. It is an admin CRM used every day: data
 > tables, pipeline board, forms and readability come first; motion stays
 > minimal (no scroll/cinematic effects); use shadcn components before
-> writing custom ones. Design system: navy sidebar + blue (#0369A1)
-> actions on #F8FAFC, system UI font, tabular numbers.
+> writing custom ones. Design system v2 ("Modern SaaS", 2026-11-15, asked for by
+> Donia): deep-ink sidebar with an indigo glow, indigo (#4F46E5) actions on
+> a soft #F5F6FB canvas, white cards (rounded-2xl, `shadow-card`), stat
+> cards with tinted icons, stage badges with a dot, a 5-step progress bar
+> on request detail, system UI font, tabular numbers. Tokens and helper
+> classes live in `web/src/app/globals.css`; shared pieces in
+> `web/src/components/crm/` (`StatCard`, `Avatar`, `StageProgress`).
 
 ### 5. Always Use Latest Tech Stack
 > Before choosing any library: WebSearch first.

@@ -4,34 +4,35 @@
 @custom-variant dark (&:is(.dark *));
 
 /*
- * Design system (ui-ux-pro-max: "Data-Dense Dashboard"): professional
- * navy + blue action colour on a cool off-white, high-contrast text,
- * system UI font (fast, crisp, no web-font download).
+ * Design system v2 ("Modern SaaS", 2026-11-15): indigo action colour on a
+ * soft cool canvas, white cards with layered shadows, deep-ink sidebar,
+ * semantic stage colours, system UI font, tabular numbers. Motion stays
+ * small: 150-200ms ease-out, transform/opacity only.
  */
 :root {
-  --radius: 0.5rem;
-  --background: #f8fafc;
+  --radius: 0.75rem;
+  --background: #f5f6fb;
   --foreground: #0f172a;
   --card: #ffffff;
   --card-foreground: #0f172a;
   --popover: #ffffff;
   --popover-foreground: #0f172a;
-  --primary: #0369a1;
+  --primary: #4f46e5;
   --primary-foreground: #ffffff;
-  --secondary: #e2e8f0;
+  --secondary: #eef0f7;
   --secondary-foreground: #0f172a;
-  --muted: #f1f5f9;
-  --muted-foreground: #475569;
-  --accent: #e0f2fe;
-  --accent-foreground: #0c4a6e;
+  --muted: #f1f3f9;
+  --muted-foreground: #5b6478;
+  --accent: #eef2ff;
+  --accent-foreground: #3730a3;
   --destructive: #b91c1c;
-  --border: #e2e8f0;
-  --input: #cbd5e1;
-  --ring: #0369a1;
-  --sidebar: #0f172a;
-  --sidebar-foreground: #e2e8f0;
-  --sidebar-muted: #94a3b8;
-  --sidebar-accent: #1e293b;
+  --border: #e4e7f0;
+  --input: #cfd4e2;
+  --ring: #6366f1;
+  --sidebar: #0b1020;
+  --sidebar-foreground: #e6e9f5;
+  --sidebar-muted: #98a2bd;
+  --sidebar-accent: #1a2140;
   --success: #15803d;
   --warning: #b45309;
 }
@@ -68,6 +69,9 @@
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
   --ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);
+  --shadow-card: 0 1px 2px rgb(15 23 42 / 0.04), 0 4px 14px rgb(15 23 42 / 0.05);
+  --shadow-card-hover: 0 2px 4px rgb(15 23 42 / 0.05), 0 12px 28px rgb(79 70 229 / 0.12);
+  --shadow-button: 0 1px 2px rgb(49 46 129 / 0.25), 0 4px 12px rgb(79 70 229 / 0.25);
 }
 
 @layer base {
@@ -80,12 +84,47 @@
   }
 }
 
+/* Soft colour wash behind the admin content (static, no animation). */
+.app-canvas {
+  background:
+    radial-gradient(900px 420px at 100% -10%, rgb(99 102 241 / 0.09), transparent 60%),
+    radial-gradient(700px 380px at -5% 0%, rgb(14 165 233 / 0.07), transparent 60%),
+    var(--background);
+}
+
+/* Sidebar: deep ink with a quiet indigo glow at the top. */
+.sidebar-surface {
+  background:
+    radial-gradient(420px 260px at 0% 0%, rgb(99 102 241 / 0.28), transparent 70%),
+    linear-gradient(180deg, #0b1020 0%, #0a0f1d 100%);
+}
+
+.brand-gradient { background: linear-gradient(135deg, #6366f1 0%, #4f46e5 45%, #0ea5e9 100%); }
+
 /* Gentle entrance for page content (once per navigation, not per hover). */
 @keyframes rise-in {
-  from { opacity: 0; transform: translateY(4px); }
+  from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: translateY(0); }
 }
-.rise-in { animation: rise-in 180ms var(--ease-out-strong) both; }
+.rise-in { animation: rise-in 220ms var(--ease-out-strong) both; }
+/* Stagger the first few children of a group (stat cards, board columns). */
+.stagger > * { animation: rise-in 260ms var(--ease-out-strong) both; }
+.stagger > *:nth-child(2) { animation-delay: 40ms; }
+.stagger > *:nth-child(3) { animation-delay: 80ms; }
+.stagger > *:nth-child(4) { animation-delay: 120ms; }
+.stagger > *:nth-child(5) { animation-delay: 160ms; }
+.stagger > *:nth-child(n + 6) { animation-delay: 200ms; }
+
+/* "Live" dot for stages that are waiting on dealer replies. */
+@keyframes live-ping {
+  0% { transform: scale(1); opacity: 0.7; }
+  100% { transform: scale(2.4); opacity: 0; }
+}
+.live-dot { position: relative; }
+.live-dot::after {
+  content: ""; position: absolute; inset: 0; border-radius: 9999px;
+  background: currentColor; animation: live-ping 1.8s ease-out infinite;
+}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

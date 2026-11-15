@@ -10,7 +10,7 @@ test.describe("login", () => {
   test("wrong password shows an error; right password opens the requested page; logout ends the session", async ({ page }) => {
     await page.goto("/login")
     await page.getByLabel("Email").fill("e2e-admin@example.com")
-    await page.getByLabel("Password").fill("not-the-password")
+    await page.getByLabel("Password", { exact: true }).fill("not-the-password")
     await page.getByRole("button", { name: "Sign in" }).click()
     await expect(page.getByText("Invalid email or password")).toBeVisible()
 

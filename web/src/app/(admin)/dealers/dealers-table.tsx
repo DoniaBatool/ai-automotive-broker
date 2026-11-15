@@ -55,7 +55,7 @@ export function DealersTable() {
         />
       ) : null}
       {list.data && list.data.items.length > 0 ? (
-        <div className="rounded-lg border bg-card">
+        <div className="overflow-hidden rounded-2xl border border-border/80 bg-card shadow-card">
           <Table>
             <TableHeader>
               <TableRow>

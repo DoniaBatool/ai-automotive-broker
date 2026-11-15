@@ -37,7 +37,7 @@ export function ContactsTable() {
         <EmptyState title={q ? "No contacts match" : "No contacts yet"} hint={q ? "Try a different search." : "Contacts are created from the request form."} />
       ) : null}
       {list.data && list.data.items.length > 0 ? (
-        <div className="rounded-lg border bg-card">
+        <div className="overflow-hidden rounded-2xl border border-border/80 bg-card shadow-card">
           <Table>
             <TableHeader>
               <TableRow>

@@ -4,7 +4,9 @@ import Link from "next/link"
 import { useParams } from "next/navigation"
 import { useMemo, useState } from "react"
 import { toast } from "sonner"
-import { ArrowLeft, Ban, Crown, FileText, Loader2, Mail, RefreshCcw, XCircle } from "lucide-react"
+import {
+  AlertTriangle, ArrowLeft, Ban, CarFront, Crown, FileText, History, Loader2, Mail, Mails, RefreshCcw, Scale, UserRound, XCircle,
+} from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import {
@@ -14,7 +16,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { QuoteStatusBadge, StageBadge, ToneBadge } from "@/components/crm/badges"
-import { ErrorState, LoadingBlock } from "@/components/crm/states"
+import { StageProgress } from "@/components/crm/stage-progress"
+import { Avatar, ErrorState, LoadingBlock } from "@/components/crm/states"
 import { Timeline } from "@/components/crm/timeline"
 import { useApi } from "@/hooks/use-api"
 import { api, ApiError } from "@/lib/api"
@@ -33,9 +36,20 @@ export function sortQuotes(quotes: Quote[]): Quote[] {
 function Detail({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div>
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="text-sm">{children || "—"}</dd>
+      <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
+      <dd className="mt-0.5 text-sm break-words">{children || "—"}</dd>
     </div>
+  )
+}
+
+function SectionTitle({ icon: Icon, children }: { icon: typeof Mail; children: React.ReactNode }) {
+  return (
+    <CardTitle className="flex items-center gap-2.5 text-base">
+      <span className="flex size-8 items-center justify-center rounded-lg bg-accent text-accent-foreground">
+        <Icon className="size-4" aria-hidden />
+      </span>
+      {children}
+    </CardTitle>
   )
 }
 
@@ -85,12 +99,17 @@ export function RequestDetailView() {
 
   return (
     <div className="rise-in space-y-6">
-      <Link href="/pipeline" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+      <Link href="/pipeline" className="inline-flex items-center gap-1 rounded-md text-sm text-muted-foreground transition-colors duration-150 hover:text-foreground">
         <ArrowLeft className="size-4" aria-hidden /> Pipeline
       </Link>
 
+      <div className="rounded-2xl border border-border/80 bg-card p-5 shadow-card sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
+        <div className="flex items-start gap-4">
+          <span className="brand-gradient hidden size-12 shrink-0 items-center justify-center rounded-2xl text-white shadow-[0_8px_20px_rgb(79_70_229/0.3)] sm:flex">
+            <CarFront className="size-6" aria-hidden />
+          </span>
+          <div>
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-2xl font-semibold tracking-tight">{r.vehicle}</h1>
             <StageBadge stage={r.status} />
@@ -100,6 +119,7 @@ export function RequestDetailView() {
             {r.source === "admin" ? " · entered by admin" : ""}
             {windowOpen ? ` · ${formatCountdown(r.deadline)}` : ""}
           </p>
+          </div>
         </div>
         <div className="flex flex-wrap gap-2">
           {can("re_evaluate") ? (
@@ -120,10 +140,14 @@ export function RequestDetailView() {
           ) : null}
         </div>
       </div>
+      <div className="mt-6 border-t border-border/70 pt-5">
+        <StageProgress stage={r.status} />
+      </div>
+      </div>
 
       {r.status === "NEEDS_REVIEW" ? (
-        <div role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
-          <p className="font-medium">This request needs your decision</p>
+        <div role="status" className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+          <p className="flex items-center gap-2 font-semibold"><AlertTriangle className="size-4 text-amber-600" aria-hidden /> This request needs your decision</p>
           <p className="mt-0.5">{r.review_reason ?? "Check the quotes below."}</p>
           <p className="mt-1 text-amber-900/80">
             Review pending quotes in the review queue, then re-evaluate — or pick a winner from the valid quotes below.
@@ -133,11 +157,14 @@ export function RequestDetailView() {
 
       <div className="grid gap-4 lg:grid-cols-3">
         <Card>
-          <CardHeader><CardTitle className="text-base">Customer</CardTitle></CardHeader>
+          <CardHeader><SectionTitle icon={UserRound}>Customer</SectionTitle></CardHeader>
           <CardContent>
             <dl className="grid gap-3">
               <Detail label="Name">
-                <Link href={`/contacts/${r.contact_id}`} className="text-primary hover:underline">{r.customer_name}</Link>
+                <span className="flex items-center gap-2">
+                  <Avatar name={r.customer_name} />
+                  <Link href={`/contacts/${r.contact_id}`} className="font-medium text-primary hover:underline">{r.customer_name}</Link>
+                </span>
               </Detail>
               <Detail label="Email">{r.customer_email}</Detail>
               <Detail label="Phone">{r.customer_phone}</Detail>
@@ -145,7 +172,7 @@ export function RequestDetailView() {
           </CardContent>
         </Card>
         <Card className="lg:col-span-2">
-          <CardHeader><CardTitle className="text-base">Request</CardTitle></CardHeader>
+          <CardHeader><SectionTitle icon={CarFront}>Request</SectionTitle></CardHeader>
           <CardContent>
             <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
               <Detail label="Make / model">{`${r.vehicle_make} ${r.vehicle_model}`}</Detail>
@@ -170,7 +197,7 @@ export function RequestDetailView() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Quotes side by side</CardTitle>
+          <SectionTitle icon={Scale}>Quotes side by side</SectionTitle>
           <p className="text-sm text-muted-foreground">
             The AI only reads the replies. Python checks every quote and picks the lowest valid one.
           </p>
@@ -179,7 +206,7 @@ export function RequestDetailView() {
           {quotes.length === 0 ? (
             <p className="text-sm text-muted-foreground">No quotes yet.</p>
           ) : (
-            <div className="overflow-x-auto">
+            <div className="overflow-hidden rounded-xl border border-border/80">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -194,15 +221,15 @@ export function RequestDetailView() {
                 </TableHeader>
                 <TableBody>
                   {quotes.map((q) => (
-                    <TableRow key={q.id} className={cn(q.status === "WINNER" && "bg-emerald-50/70")} data-testid="quote-row">
+                    <TableRow key={q.id} className={cn(q.status === "WINNER" && "bg-emerald-50/80 shadow-[inset_3px_0_0_#10b981] hover:bg-emerald-50")} data-testid="quote-row">
                       <TableCell>
                         <div className="flex items-center gap-1.5 font-medium">
-                          {q.status === "WINNER" ? <Crown className="size-4 text-emerald-700" aria-label="Winner" /> : null}
+                          {q.status === "WINNER" ? <Crown className="size-4 text-amber-500" aria-label="Winner" /> : null}
                           {q.dealer_name}
                         </div>
                         <div className="text-xs text-muted-foreground">{q.dealer_email}</div>
                       </TableCell>
-                      <TableCell className="text-right font-medium">{formatMoney(q.price, q.currency)}</TableCell>
+                      <TableCell className="text-right text-base font-semibold">{formatMoney(q.price, q.currency)}</TableCell>
                       <TableCell className="text-right text-muted-foreground">
                         {q.normalized_price !== null ? formatMoney(q.normalized_price, q.normalized_currency) : "—"}
                       </TableCell>
@@ -234,7 +261,7 @@ export function RequestDetailView() {
 
       <div className="grid gap-4 lg:grid-cols-5">
         <Card className="lg:col-span-3">
-          <CardHeader><CardTitle className="text-base">Emails</CardTitle></CardHeader>
+          <CardHeader><SectionTitle icon={Mails}>Emails</SectionTitle></CardHeader>
           <CardContent>
             <Tabs defaultValue="replies">
               <TabsList>
@@ -244,8 +271,8 @@ export function RequestDetailView() {
               <TabsContent value="replies" className="mt-3 space-y-3">
                 {r.replies.length === 0 ? <p className="text-sm text-muted-foreground">No replies yet.</p> : null}
                 {r.replies.map((rep) => (
-                  <details key={rep.id} className="group rounded-md border bg-card">
-                    <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 px-3 py-2 text-sm">
+                  <details key={rep.id} className="group overflow-hidden rounded-xl border bg-card transition-colors duration-150 open:border-indigo-200">
+                    <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 px-3 py-2.5 text-sm transition-colors duration-150 hover:bg-accent/40">
                       <Mail className="size-4 text-muted-foreground" aria-hidden />
                       <span className="font-medium">{rep.sender_email}</span>
                       <span className="text-muted-foreground">{formatDateTime(rep.received_at)}</span>
@@ -262,8 +289,8 @@ export function RequestDetailView() {
               <TabsContent value="sent" className="mt-3 space-y-3">
                 {r.outbound_emails.length === 0 ? <p className="text-sm text-muted-foreground">Nothing sent yet.</p> : null}
                 {r.outbound_emails.map((m) => (
-                  <details key={m.id} className="rounded-md border bg-card">
-                    <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 px-3 py-2 text-sm">
+                  <details key={m.id} className="overflow-hidden rounded-xl border bg-card transition-colors duration-150 open:border-indigo-200">
+                    <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 px-3 py-2.5 text-sm transition-colors duration-150 hover:bg-accent/40">
                       <span className="font-medium">{m.kind === "OUTREACH" ? "Outreach" : "Winner notification"}</span>
                       <span className="text-muted-foreground">to {m.to_email}</span>
                       <ToneBadge tone={m.status === "SENT" ? "success" : m.status === "FAILED" ? "danger" : "neutral"}>{m.status}</ToneBadge>
@@ -281,7 +308,7 @@ export function RequestDetailView() {
         </Card>
 
         <Card className="lg:col-span-2">
-          <CardHeader><CardTitle className="text-base">Timeline</CardTitle></CardHeader>
+          <CardHeader><SectionTitle icon={History}>Timeline</SectionTitle></CardHeader>
           <CardContent className="space-y-4">
             <form
               className="space-y-2"

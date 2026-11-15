@@ -6,7 +6,8 @@ export const metadata: Metadata = { title: "Login" }
 
 export default function LoginPage() {
   return (
-    <main className="flex min-h-dvh items-center justify-center bg-sidebar p-4">
+    <main className="sidebar-surface relative flex min-h-dvh items-center justify-center overflow-hidden p-4">
+      <div className="pointer-events-none absolute -right-24 -bottom-24 size-96 rounded-full bg-sky-500/20 blur-3xl" aria-hidden />
       <Suspense>
         <LoginForm />
       </Suspense>
